@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'forgot_password_screen.dart';
 import 'home_screen.dart'; // Make sure to import your home screen
 import 'signup_screen.dart';
+import '../theme/app_theme.dart';
 
 class LoginScreen extends StatefulWidget {
   @override
@@ -121,11 +122,7 @@ class _LoginScreenState extends State<LoginScreen> {
     return Scaffold(
       body: Container(
         decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: [Colors.blue.shade900, Colors.blue.shade400],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
+          gradient: AppColors.hero,
         ),
         child: Center(
           child: SingleChildScrollView(
@@ -262,7 +259,7 @@ class _LoginScreenState extends State<LoginScreen> {
         }
         value=value.trim();
         if (!RegExp(r'^[^@]+@[^@]+\.[^@]+').hasMatch(value)) {
-          return 'Enter a valid email address';
+          return 'Зөв имэйл хаяг оруулна уу';
         }
         return null;
       },
@@ -318,7 +315,8 @@ class _LoginScreenState extends State<LoginScreen> {
       child: ElevatedButton(
         onPressed: _isLoading ? null : _login,
         style: ElevatedButton.styleFrom(
-          backgroundColor: Colors.green[700],
+          backgroundColor: Colors.white,
+          foregroundColor: AppColors.brand,
           padding: EdgeInsets.symmetric(vertical: 16),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
@@ -330,16 +328,16 @@ class _LoginScreenState extends State<LoginScreen> {
           height: 24,
           width: 24,
           child: CircularProgressIndicator(
-            color: Colors.white,
+            color: AppColors.brand,
             strokeWidth: 3,
           ),
         )
             : Text(
-          'нэвтрэх',
+          'Нэвтрэх',
           style: TextStyle(
             fontSize: 18,
             fontWeight: FontWeight.bold,
-            color: Colors.white,
+            color: AppColors.brand,
           ),
         ),
       ),

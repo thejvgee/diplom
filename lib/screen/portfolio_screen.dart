@@ -2,11 +2,11 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import 'package:intl/intl.dart';
-
 import '../models/holding.dart';
 import '../providers/mse_market_provider.dart';
 import '../providers/portfolio_provider.dart';
+import '../theme/app_theme.dart';
+import '../widgets/ui.dart';
 
 class PortfolioScreen extends StatefulWidget {
   @override
@@ -17,8 +17,6 @@ class _PortfolioScreenState extends State<PortfolioScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
   String selectedTimeRange = '1M';
-  static final NumberFormat _money = NumberFormat('#,##0', 'en_US');
-  static final NumberFormat _compactMoney = NumberFormat.compact(locale: 'en_US');
 
   @override
   void initState() {
@@ -36,17 +34,10 @@ class _PortfolioScreenState extends State<PortfolioScreen>
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text('Миний Багц'),
-        elevation: 0,
+        title: const Text('Миний багц'),
         bottom: TabBar(
           controller: _tabController,
-          indicatorColor: Colors.white,
-          labelColor: Colors.white,
-          unselectedLabelColor: Colors.white,
-          labelStyle: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-          unselectedLabelStyle: TextStyle(fontSize: 16),
-          indicatorWeight: 3,
-          tabs: [
+          tabs: const [
             Tab(text: 'Тойм'),
             Tab(text: 'Хөрөнгө'),
             Tab(text: 'Гүйцэтгэл'),
@@ -54,597 +45,194 @@ class _PortfolioScreenState extends State<PortfolioScreen>
         ),
       ),
       body: Consumer<PortfolioProvider>(
-        builder: (context, portfolioProvider, _) {
+        builder: (context, portfolio, _) {
           return TabBarView(
             controller: _tabController,
             children: [
-              _buildOverviewTab(portfolioProvider),
-              _buildAssetsTab(portfolioProvider),
-              _buildPerformanceTab(portfolioProvider),
+              _buildOverviewTab(portfolio),
+              _buildAssetsTab(portfolio),
+              _buildPerformanceTab(portfolio),
             ],
           );
         },
       ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () {
-          _showAddCashDialog(context);
-        },
-        child: Icon(Icons.add),
-        tooltip: 'Данс цэнэглэх',
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => _showAddCashDialog(context),
+        icon: const Icon(Icons.add_rounded),
+        label: const Text('Цэнэглэх'),
       ),
     );
   }
 
-  // Overview Tab
-  Widget _buildOverviewTab(PortfolioProvider portfolioProvider) {
-    return FutureBuilder<double>(
-        future: portfolioProvider.getTotalPortfolioValue(),
-        builder: (context, snapshot) {
-          double totalValue = snapshot.data ?? 0.0;
-          double investedValue = totalValue - portfolioProvider.cashBalance;
-          double investedPercentage =
-          totalValue > 0 ? (investedValue / totalValue) * 100 : 0;
-          double cashPercentage = totalValue > 0
-              ? (portfolioProvider.cashBalance / totalValue) * 100
-              : 0;
+  // ---------------------------------------------------------------------------
+  // Тойм
+  // ---------------------------------------------------------------------------
 
-          // Ханш хамгийн сүүлд хэзээ шинэчлэгдсэн бэ (MSE)
-          final mseUpdated = context.watch<MseMarketProvider>().lastUpdated;
-          String lastUpdated = mseUpdated == null
-              ? '—'
-              : "${mseUpdated.hour}:${mseUpdated.minute.toString().padLeft(2, '0')}";
+  Widget _buildOverviewTab(PortfolioProvider portfolio) {
+    final holdings = portfolio.holdings;
+    final total = portfolio.totalValue;
+    final invested = portfolio.holdingsValue;
+    final totalCost = holdings.fold<double>(0, (s, h) => s + h.totalCost);
+    final pl = invested - totalCost;
+    final plFraction = totalCost > 0 ? pl / totalCost : 0.0;
 
-          double overallGainLoss = 0;
-          double overallGainLossPercent = 0;
+    final mseUpdated = context.watch<MseMarketProvider>().lastUpdated;
+    final lastUpdated = mseUpdated == null
+        ? '—'
+        : "${mseUpdated.hour}:${mseUpdated.minute.toString().padLeft(2, '0')}";
 
-          if (portfolioProvider.holdings.isNotEmpty) {
-            double totalCost = portfolioProvider.holdings
-                .fold(0.0, (prev, holding) => prev + holding.totalCost);
+    final sorted = List<Holding>.from(holdings)
+      ..sort((a, b) => b.profitLossPercentage.compareTo(a.profitLossPercentage));
 
-            overallGainLoss = investedValue - totalCost;
-            overallGainLossPercent =
-            totalCost > 0 ? (overallGainLoss / totalCost) * 100 : 0;
-          }
-
-          // Find top performers and losers
-          List<Holding> sortedHoldings = List.from(portfolioProvider.holdings);
-          if (sortedHoldings.isNotEmpty) {
-            sortedHoldings.sort((a, b) {
-              return b.profitLossPercentage.compareTo(a.profitLossPercentage);
-            });
-          }
-
-          List<Holding> topPerformers = sortedHoldings.take(3).toList();
-          List<Holding> worstPerformers =
-          sortedHoldings.reversed.take(3).toList();
-
-          return ListView(
-            padding:
-            const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+      children: [
+        _HeroCard(
+          total: total,
+          pl: holdings.isEmpty ? null : pl,
+          plFraction: plFraction,
+          dayChange: portfolio.dayChange,
+          invested: invested,
+          cash: portfolio.cashBalance,
+          count: holdings.length,
+        ),
+        Padding(
+          padding: const EdgeInsets.only(top: 8, right: 4),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
             children: [
-              // Portfolio summary KPIs
-              _buildPortfolioHeader(totalValue, portfolioProvider,
-                  overallGainLoss, overallGainLossPercent),
-
-              // Last updated indicator
-              Align(
-                alignment: Alignment.centerRight,
-                child: Padding(
-                  padding: const EdgeInsets.only(top: 4.0, bottom: 16.0),
-                  child: Text(
-                    'Сүүлд шинэчлэгдсэн: $lastUpdated',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: Theme.of(context).hintColor,
-                    ),
-                  ),
-                ),
-              ),
-
-              // Portfolio breakdown card
-              Card(
-                elevation: 2,
-                child: Padding(
-                  padding: const EdgeInsets.all(16.0),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Багцын задаргаа',
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      SizedBox(height: 16),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: _buildBreakdownItem(
-                              'Хөрөнгө оруулсан',
-                              '${investedValue.toStringAsFixed(2)}\₮',
-                              '${investedPercentage.toStringAsFixed(1)}%',
-                            ),
-                          ),
-                          Container(
-                            height: 40,
-                            width: 1,
-                            color: Theme.of(context).dividerColor,
-                          ),
-                          Expanded(
-                            child: _buildBreakdownItem(
-                              'Хөрөнгө оруулаагүй',
-                              '${portfolioProvider.cashBalance.toStringAsFixed(2)}\₮',
-                              '${cashPercentage.toStringAsFixed(1)}%',
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (portfolioProvider.holdings.isNotEmpty) ...[
-                        SizedBox(height: 16),
-                        Divider(),
-                        SizedBox(height: 16),
-                        Text(
-                          'Хөрөнгийн хуваарилалт',
-                          style: Theme.of(context).textTheme.titleSmall,
-                        ),
-                        SizedBox(height: 8),
-                        Container(
-                          height: 400, // Increased height for better layout
-                          child: _buildAssetAllocationChart(portfolioProvider),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-
-              SizedBox(height: 24),
-
-              // Top performers
-              if (topPerformers.isNotEmpty) ...[
-                Text(
-                  'Ашигтай байгаа хувьцаанууд',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                SizedBox(height: 8),
-                ...topPerformers.map(
-                        (holding) => _buildPerformerItem(holding, isGainer: true)),
-                SizedBox(height: 24),
-              ],
-
-              // Worst performers
-              if (worstPerformers.isNotEmpty) ...[
-                Text(
-                  'Ашиггүй байгаа хувьцаанууд',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                SizedBox(height: 8),
-                ...worstPerformers.map(
-                        (holding) => _buildPerformerItem(holding, isGainer: false)),
-                SizedBox(height: 24),
-              ],
-
-              // Holdings count
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16.0),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Нийт хөрөнгө',
-                            style: Theme.of(context).textTheme.titleSmall,
-                          ),
-                          SizedBox(height: 4),
-                          Text(
-                            '${portfolioProvider.holdings.length} holdings',
-                            style: Theme.of(context).textTheme.bodyLarge,
-                          ),
-                        ],
-                      ),
-                      Icon(
-                        Icons.analytics_outlined,
-                        size: 28,
-                        color: Theme.of(context).primaryColor,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-
-              SizedBox(height: 24),
-
-              // View all holdings button
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  icon: Icon(Icons.visibility),
-                  label: Text('Бүх holdings харах'),
-                  onPressed: () {
-                    _tabController.animateTo(1); // Switch to Assets tab
-                  },
-                  style: OutlinedButton.styleFrom(
-                    padding: EdgeInsets.symmetric(vertical: 12),
-                  ),
-                ),
-              ),
-
-              SizedBox(height: 32),
-            ],
-          );
-        });
-  }
-
-  // Enhanced Portfolio Header
-  Widget _buildPortfolioHeader(
-      double totalValue,
-      PortfolioProvider portfolioProvider,
-      double overallGainLoss,
-      double overallGainLossPercent,
-      ) {
-    bool isPositive = overallGainLossPercent >= 0;
-
-    return Container(
-      margin: EdgeInsets.symmetric(vertical: 16),
-      padding: EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: Theme.of(context).cardTheme.color,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Theme.of(context).dividerColor),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Нийт багцын үнэлгээ',
-            style: TextStyle(
-              fontSize: 16,
-              color: Theme.of(context).hintColor,
-            ),
-          ),
-          SizedBox(height: 8),
-          Text(
-            '${totalValue.toStringAsFixed(2)}\₮',
-            style: TextStyle(
-              fontSize: 32,
-              fontWeight: FontWeight.bold,
-              color: Theme.of(context).textTheme.bodyLarge?.color,
-            ),
-          ),
-          SizedBox(height: 12),
-          if (overallGainLoss != 0)
-            Row(
-              children: [
-                Text(
-                  'Нийт: ',
-                  style: TextStyle(fontSize: 16),
-                ),
-                Text(
-                  '${isPositive ? '+' : ''}${overallGainLoss.toStringAsFixed(2)}\₮ (${isPositive ? '+' : ''}${overallGainLossPercent.toStringAsFixed(2)}%)',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w500,
-                    color: isPositive ? Colors.black : Colors.black,
-                  ),
-                ),
-                SizedBox(width: 4),
-                Icon(
-                  isPositive ? Icons.arrow_upward : Icons.arrow_downward,
-                  size: 16,
-                  color: isPositive ? Colors.black : Colors.black,
-                )
-              ],
-            ),
-          SizedBox(height: 12),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              _buildKpiItem('Holdings', '${portfolioProvider.holdings.length}'),
-              _buildKpiItem('Хөрөнгө оруулсан',
-                  '${(totalValue - portfolioProvider.cashBalance).toStringAsFixed(2)}\₮'),
-              _buildKpiItem('Үлдэгдэл',
-                  '${portfolioProvider.cashBalance.toStringAsFixed(2)}\₮'),
+              Icon(Icons.schedule_rounded,
+                  size: 13, color: Theme.of(context).colorScheme.onSurfaceVariant),
+              const SizedBox(width: 4),
+              Text('Ханш шинэчлэгдсэн: $lastUpdated',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant)),
             ],
           ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildKpiItem(String label, String value) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: 12,
-            color: Theme.of(context).hintColor,
-          ),
         ),
-        SizedBox(height: 4),
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildBreakdownItem(String label, String value, String percentage) {
-    return Column(
-      children: [
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: 14,
-            color: Theme.of(context).hintColor,
-          ),
-        ),
-        SizedBox(height: 8),
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        Text(
-          percentage,
-          style: TextStyle(
-            fontSize: 14,
-            color: Theme.of(context).hintColor,
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildAssetAllocationChart(PortfolioProvider provider) {
-    return Consumer<PortfolioProvider>(
-      builder: (context, provider, child) {
-        // Calculate total portfolio value including cash
-        final holdings = provider.holdings;
-        final cashBalance = provider.cashBalance;
-        final double totalValue = holdings.fold<double>(
-          0.0,
-              (sum, h) => sum + (h.quantity * h.effectivePrice),
-        ) + cashBalance;
-
-        if (totalValue == 0.0) {
-          return Center(
-            child: Text('Хувьцаа авж хөрөнгийн хуваарилалт харах'),
-          );
-        }
-
-        // Define chart colors
-        final List<Color> colors = [
-          Colors.blue,
-          Colors.green,
-          Colors.red,
-          Colors.purple,
-          Colors.orange,
-          Colors.teal,
-          Colors.pink,
-          Colors.cyan,
-          Colors.amber,
-          Colors.indigo,
-        ];
-
-        // Build pie chart sections for each holding
-        List<PieChartSectionData> sections = [];
-        for (int i = 0; i < holdings.length; i++) {
-          final holding = holdings[i];
-          final holdingValue = holding.quantity * holding.effectivePrice;
-          if (holdingValue > 0) {
-            final percentage = (holdingValue / totalValue) * 100;
-            sections.add(
-              PieChartSectionData(
-                color: colors[i % colors.length],
-                value: holdingValue,
-                title: percentage > 5 ? '${percentage.toStringAsFixed(0)}%' : '',
-                titleStyle: TextStyle(
-                  color: Colors.white,
-                  fontSize: 12,
-                  fontWeight: FontWeight.bold,
-                ),
-                radius: 50,
-                titlePositionPercentageOffset: 0.55,
-              ),
-            );
-          }
-        }
-
-        // Add cash balance as a section
-        if (cashBalance > 0) {
-          final cashPct = (cashBalance / totalValue) * 100;
-          sections.add(
-            PieChartSectionData(
-              color: Colors.grey[300]!,
-              value: cashBalance,
-              title: cashPct > 5 ? '${cashPct.toStringAsFixed(0)}%' : '',
-              titleStyle: TextStyle(
-                color: Colors.black,
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
-              ),
-              radius: 50,
-              titlePositionPercentageOffset: 0.55,
-              badgeWidget: cashPct > 10
-                  ? Text(
-                'Үлдэгдэл',
-                style: TextStyle(fontSize: 10, color: Colors.black),
-              )
-                  : null,
-              badgePositionPercentageOffset: 0.98,
-            ),
-          );
-        }
-
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SizedBox(height: 8),
-            AspectRatio(
-              aspectRatio: 1.5,
-              child: PieChart(
-                PieChartData(
-                  sections: sections,
-                  centerSpaceRadius: 30,
-                  sectionsSpace: 2,
-                  pieTouchData: PieTouchData(
-                    touchCallback: (event, response) {
-                      if (event is FlTapUpEvent && response?.touchedSection != null) {
-                        final idx = response!.touchedSection!.touchedSectionIndex;
-                        String message;
-                        if (idx < holdings.length) {
-                          final h = holdings[idx];
-                          final val = h.quantity * h.effectivePrice;
-                          final pct = (val / totalValue) * 100;
-                          message = '${h.symbol}: ${pct.toStringAsFixed(1)}%';
-                        } else {
-                          message = 'Үлдэгдэл: ${(cashBalance/totalValue*100).toStringAsFixed(1)}%';
-                        }
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text(message)),
-                        );
-                      }
-                    },
-                  ),
-                ),
-              ),
-            ),
-            SizedBox(height: 16),
-            Wrap(
-              spacing: 16,
-              runSpacing: 8,
-              alignment: WrapAlignment.center,
-              children: [
-                // Legend for holdings
-                ...holdings.asMap().entries.map((entry) {
-                  final holding = entry.value;
-                  final value = holding.quantity * holding.effectivePrice;
-                  final pct = (value / totalValue) * 100;
-                  return _buildLegendItem(
-                    '${holding.symbol} (${pct.toStringAsFixed(1)}%)',
-                    colors[entry.key % colors.length],
-                  );
-                }).toList(),
-                // Legend for cash
-                if (cashBalance > 0)
-                  _buildLegendItem(
-                    'Үлдэгдэл (${(cashBalance / totalValue * 100).toStringAsFixed(1)}%)',
-                    Colors.grey[300]!,
-                  ),
-              ],
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  Widget _buildPerformerItem(Holding holding, {required bool isGainer}) {
-    double gainLossPercent = holding.profitLossPercentage;
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8.0),
-      child: Row(
-        children: [
-          Container(
-            padding: EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(color: Theme.of(context).dividerColor),
-            ),
-            child: Text(
-              holding.symbol[0],
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                color: Theme.of(context).textTheme.bodyLarge?.color,
-              ),
+        if (holdings.isEmpty)
+          _EmptyHoldings()
+        else ...[
+          const SectionHeader('Хөрөнгийн хуваарилалт'),
+          SurfaceCard(child: _AllocationView(portfolio: portfolio)),
+          SectionHeader(
+            'Миний хувьцаанууд',
+            subtitle: 'Ашгийн хувиар эрэмбэлсэн',
+            trailing: TextButton(
+              onPressed: () => _tabController.animateTo(1),
+              child: const Text('Бүгд'),
             ),
           ),
-          SizedBox(width: 12),
-          Expanded(
+          SurfaceCard(
+            padding: const EdgeInsets.symmetric(vertical: 6),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  holding.symbol,
-                  style: TextStyle(
-                    fontWeight: FontWeight.w500,
-                    fontSize: 16,
-                    color: Colors.black,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-                Text(
-                  'ширхэг:${holding.quantity.toStringAsFixed(1)}',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: Theme.of(context).hintColor,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                '${holding.effectivePrice.toStringAsFixed(2)}\₮',
-                style: TextStyle(
-                  fontWeight: FontWeight.w500,
-                  fontSize: 16,
-                  color: Colors.black,
-                ),
-              ),
-              Row(
-                children: [
-                  Icon(
-                    gainLossPercent >= 0
-                        ? Icons.arrow_upward
-                        : Icons.arrow_downward,
-                    size: 12,
-                    color: Theme.of(context).textTheme.bodyLarge?.color,
-                  ),
-                  Text(
-                    '${gainLossPercent.toStringAsFixed(2)}%',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
-                      color: Theme.of(context).textTheme.bodyLarge?.color,
-                    ),
+                for (var i = 0; i < sorted.length; i++) ...[
+                  if (i > 0) const Divider(indent: 66, endIndent: 12),
+                  AssetRow(
+                    symbol: sorted[i].symbol,
+                    name: sorted[i].symbol,
+                    caption:
+                        '${Fmt.count(sorted[i].quantity)} ширхэг · ${Fmt.mnt(sorted[i].effectivePrice)}',
+                    price: Fmt.mnt(sorted[i].currentValue),
+                    change: sorted[i].profitLossPercentage / 100,
                   ),
                 ],
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Хөрөнгө
+  // ---------------------------------------------------------------------------
+
+  Widget _buildAssetsTab(PortfolioProvider portfolio) {
+    final scheme = Theme.of(context).colorScheme;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+      children: [
+        SurfaceCard(
+          child: Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: AppColors.gainSoft,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: const Icon(Icons.account_balance_wallet_rounded,
+                    color: AppColors.gain),
               ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Бэлэн мөнгө',
+                        style: Theme.of(context).textTheme.titleSmall),
+                    const SizedBox(height: 2),
+                    Text('Хувьцаа авахад ашиглах боломжтой',
+                        style: Theme.of(context)
+                            .textTheme
+                            .bodySmall
+                            ?.copyWith(color: scheme.onSurfaceVariant)),
+                  ],
+                ),
+              ),
+              Text(Fmt.mnt(portfolio.cashBalance),
+                  style: Theme.of(context)
+                      .textTheme
+                      .titleMedium
+                      ?.copyWith(fontWeight: FontWeight.w700)),
             ],
+          ),
+        ),
+        SectionHeader('Хувьцаанууд',
+            subtitle: '${portfolio.holdings.length} төрлийн хувьцаа'),
+        if (portfolio.holdings.isEmpty) _EmptyHoldings(),
+        ...portfolio.holdings.map(_buildHoldingCard),
+      ],
+    );
+  }
+
+  Widget _buildHoldingCard(Holding h) {
+    return SurfaceCard(
+      padding: const EdgeInsets.fromLTRB(4, 6, 4, 14),
+      child: Column(
+        children: [
+          AssetRow(
+            symbol: h.symbol,
+            name: h.symbol,
+            caption: 'Дундаж өртөг ${Fmt.mnt(h.averageCost)}',
+            price: Fmt.mnt(h.effectivePrice),
+            change: h.profitLossPercentage / 100,
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+            child: Row(
+              children: [
+                Expanded(child: StatTile('Ширхэг', Fmt.count(h.quantity))),
+                Expanded(child: StatTile('Үнэлгээ', Fmt.mnt(h.currentValue))),
+                Expanded(
+                  child: StatTile('Ашиг/алдагдал', Fmt.signedMnt(h.profitLoss),
+                      valueColor: AppColors.change(h.profitLoss)),
+                ),
+              ],
+            ),
           ),
         ],
       ),
     );
   }
 
-  // Assets Tab
-  Widget _buildAssetsTab(PortfolioProvider portfolioProvider) {
-    return ListView(
-      padding: EdgeInsets.all(16),
-      children: [
-        _buildCashCard(portfolioProvider),
-        SizedBox(height: 16),
-        Text('Таны хөрөнгө оруулалт',
-            style: Theme.of(context).textTheme.titleLarge),
-        SizedBox(height: 8),
-        ...portfolioProvider.holdings
-            .map((holding) => _buildAssetCard(holding)),
-      ],
-    );
-  }
+  // ---------------------------------------------------------------------------
+  // Гүйцэтгэл
+  // ---------------------------------------------------------------------------
 
   static const Map<String, int> _rangeDays = {
     '1W': 7,
@@ -654,35 +242,73 @@ class _PortfolioScreenState extends State<PortfolioScreen>
     'Бүгд': 100000,
   };
 
-  // Гүйцэтгэлийн таб: багцын өдөр тутмын бодит үнэлгээний түүх
-  Widget _buildPerformanceTab(PortfolioProvider portfolioProvider) {
+  Widget _buildPerformanceTab(PortfolioProvider portfolio) {
     final days = _rangeDays[selectedTimeRange] ?? 30;
     final cutoff = DateTime.now().subtract(Duration(days: days));
-    final points = portfolioProvider.valueHistory
-        .where((p) => p.day.isAfter(cutoff))
-        .toList();
+    final points =
+        portfolio.valueHistory.where((p) => p.day.isAfter(cutoff)).toList();
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
 
-    return Column(
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
       children: [
-        _buildTimeRangeSelector(),
-        Expanded(
-          child: Padding(
-            padding: EdgeInsets.all(16),
+        Wrap(
+          spacing: 8,
+          children: [
+            for (final r in _rangeDays.keys)
+              ChoiceChip(
+                label: Text(r),
+                selected: selectedTimeRange == r,
+                showCheckmark: false,
+                labelStyle: TextStyle(
+                  color: selectedTimeRange == r ? Colors.white : null,
+                  fontWeight: FontWeight.w600,
+                ),
+                onSelected: (_) => setState(() => selectedTimeRange = r),
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        SurfaceCard(
+          padding: const EdgeInsets.fromLTRB(8, 20, 16, 8),
+          child: SizedBox(
+            height: 240,
             child: points.length < 2
                 ? Center(
-                    child: Text(
-                      'Багцын үнэлгээний түүх хуримтлагдаж байна.\n'
-                      'Апп-ыг өдөр бүр нээхэд график бүрдэнэ.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: Theme.of(context).hintColor),
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.show_chart_rounded, size: 40, color: muted),
+                          const SizedBox(height: 8),
+                          Text(
+                            'Багцын үнэлгээний түүх хуримтлагдаж байна.\n'
+                            'Апп-ыг өдөр бүр нээхэд график бүрдэнэ.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: muted),
+                          ),
+                        ],
+                      ),
                     ),
                   )
                 : _buildValueChart(points),
           ),
         ),
-        Padding(
-          padding: EdgeInsets.all(16),
-          child: _buildPerformanceSummary(portfolioProvider),
+        const SectionHeader('Гүйцэтгэлийн дүгнэлт'),
+        SurfaceCard(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          child: Column(
+            children: [
+              _buildPerformanceItem('Өнөөдөр', portfolio.dayChange, portfolio.totalValue),
+              const Divider(),
+              _buildPerformanceItem(
+                  'Сүүлийн 7 хоног', portfolio.changeSince(7), portfolio.totalValue),
+              const Divider(),
+              _buildPerformanceItem(
+                  'Сүүлийн сар', portfolio.changeSince(30), portfolio.totalValue),
+            ],
+          ),
         ),
       ],
     );
@@ -693,36 +319,53 @@ class _PortfolioScreenState extends State<PortfolioScreen>
     final minV = values.reduce((a, b) => a < b ? a : b);
     final maxV = values.reduce((a, b) => a > b ? a : b);
     final pad = (maxV - minV).abs() < 1 ? maxV * 0.01 + 1 : (maxV - minV) * 0.1;
-    final up = values.last >= values.first;
-    final color = up ? Colors.green : Colors.red;
+    final color = AppColors.change(values.last - values.first);
     final step = (points.length / 4).ceilToDouble();
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    final labelStyle = TextStyle(fontSize: 10, color: muted);
 
     return LineChart(
       LineChartData(
         minY: minV - pad,
         maxY: maxV + pad,
+        lineTouchData: LineTouchData(
+          touchTooltipData: LineTouchTooltipData(
+            tooltipBgColor: AppColors.brandDark,
+            getTooltipItems: (spots) => spots
+                .map((s) => LineTooltipItem(Fmt.mnt(s.y),
+                    const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)))
+                .toList(),
+          ),
+        ),
         lineBarsData: [
           LineChartBarData(
             spots: [
               for (var i = 0; i < points.length; i++)
                 FlSpot(i.toDouble(), points[i].value)
             ],
+            isCurved: true,
+            preventCurveOverShooting: true,
             color: color,
-            barWidth: 2,
+            barWidth: 2.5,
             dotData: FlDotData(show: points.length < 15),
-            belowBarData:
-                BarAreaData(show: true, color: color.withOpacity(0.1)),
+            belowBarData: BarAreaData(
+              show: true,
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [color.withValues(alpha: 0.22), color.withValues(alpha: 0.0)],
+              ),
+            ),
           ),
         ],
         titlesData: FlTitlesData(
           leftTitles: AxisTitles(
             sideTitles: SideTitles(
               showTitles: true,
-              reservedSize: 48,
-              getTitlesWidget: (value, meta) => Text(
-                _compactMoney.format(value),
-                style: TextStyle(fontSize: 10),
-              ),
+              reservedSize: 44,
+              getTitlesWidget: (value, meta) => value == meta.max || value == meta.min
+                  ? const SizedBox.shrink()
+                  : Text(Fmt.mnt(value, compact: true), style: labelStyle),
             ),
           ),
           bottomTitles: AxisTitles(
@@ -732,333 +375,117 @@ class _PortfolioScreenState extends State<PortfolioScreen>
               interval: step,
               getTitlesWidget: (value, meta) {
                 final i = value.toInt();
-                if (i < 0 || i >= points.length) return SizedBox.shrink();
+                if (i < 0 || i >= points.length) return const SizedBox.shrink();
                 final d = points[i].day;
-                return Text('${d.month}/${d.day}',
-                    style: TextStyle(fontSize: 10));
+                return Text('${d.month}/${d.day}', style: labelStyle);
               },
             ),
           ),
-          rightTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
-          topTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
+          rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+          topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
         ),
-        gridData: FlGridData(drawVerticalLine: false),
+        gridData: FlGridData(
+          drawVerticalLine: false,
+          getDrawingHorizontalLine: (_) => FlLine(
+            color: Theme.of(context).colorScheme.outlineVariant,
+            strokeWidth: 1,
+            dashArray: [4, 4],
+          ),
+        ),
         borderData: FlBorderData(show: false),
       ),
     );
   }
 
-  // Time Range Selector
-  Widget _buildTimeRangeSelector() {
-    return Padding(
-      padding: EdgeInsets.all(16),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-        children: _rangeDays.keys.map((range) {
-          final selected = selectedTimeRange == range;
-          return GestureDetector(
-            onTap: () => setState(() => selectedTimeRange = range),
-            child: Container(
-              padding: EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              decoration: BoxDecoration(
-                color: selected
-                    ? Theme.of(context).primaryColor
-                    : Colors.grey[200],
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Text(
-                range,
-                style: TextStyle(
-                  color: selected ? Colors.white : Colors.black,
-                  fontWeight: selected ? FontWeight.bold : FontWeight.normal,
-                ),
-              ),
-            ),
-          );
-        }).toList(),
-      ),
-    );
-  }
-
-  // Гүйцэтгэлийн дүгнэлт: өнөөдөр (MSE-ийн өмнөх хаалттай харьцуулж),
-  // 7 хоног ба сар (хадгалсан үнэлгээний түүхээр)
-  Widget _buildPerformanceSummary(PortfolioProvider portfolioProvider) {
-    final total = portfolioProvider.totalValue;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('Гүйцэтгэлийн дүгнэлт',
-            style: Theme.of(context).textTheme.titleLarge),
-        SizedBox(height: 12),
-        _buildPerformanceItem('Өнөөдөр', portfolioProvider.dayChange, total),
-        SizedBox(height: 8),
-        _buildPerformanceItem(
-            'Өнгөрсөн 7 хоног', portfolioProvider.changeSince(7), total),
-        SizedBox(height: 8),
-        _buildPerformanceItem(
-            'Өнгөрсөн сар', portfolioProvider.changeSince(30), total),
-      ],
-    );
-  }
-
-  // Performance Item (change == null → өгөгдөл хараахан хүрэлцэхгүй)
+  /// change == null → өгөгдөл хараахан хүрэлцэхгүй
   Widget _buildPerformanceItem(String period, double? change, double total) {
+    final t = Theme.of(context).textTheme;
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    Widget trailing;
     if (change == null) {
-      return Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      trailing = Text('Түүх хүрэлцэхгүй', style: t.bodySmall?.copyWith(color: muted));
+    } else {
+      final base = total - change;
+      final fraction = base > 0 ? change / base : 0.0;
+      trailing = Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Text(period, style: TextStyle(fontSize: 16)),
-          Text('Түүх хүрэлцэхгүй',
-              style: TextStyle(color: Theme.of(context).hintColor)),
+          Text(Fmt.signedMnt(change),
+              style: t.titleSmall?.copyWith(
+                  color: AppColors.change(change), fontWeight: FontWeight.w700)),
+          const SizedBox(width: 8),
+          ChangePill(fraction, dense: true),
         ],
       );
     }
-    final base = total - change;
-    final percentChange = base > 0 ? (change / base) * 100 : 0.0;
-    final isPositive = change >= 0;
-    final color = change > 0
-        ? Colors.green
-        : change < 0
-            ? Colors.red
-            : Theme.of(context).textTheme.bodyLarge?.color;
-
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Text(period, style: TextStyle(fontSize: 16)),
-        Row(
-          children: [
-            Text(
-              '${isPositive ? '+' : ''}${_money.format(change)}₮',
-              style: TextStyle(color: color, fontWeight: FontWeight.bold),
-            ),
-            SizedBox(width: 8),
-            Icon(isPositive ? Icons.arrow_upward : Icons.arrow_downward,
-                size: 12, color: color),
-            Text('${percentChange.toStringAsFixed(2)}%',
-                style: TextStyle(color: color)),
-          ],
-        ),
-      ],
-    );
-  }
-
-
-  // Helper Widgets
-  Widget _buildLegendItem(String label, Color color) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 12,
-          height: 12,
-          decoration: BoxDecoration(
-            color: color,
-            borderRadius: BorderRadius.circular(2),
-          ),
-        ),
-        SizedBox(width: 6),
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildAssetDetailItem(String label, String value, {Color? color}) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          style: TextStyle(color: Theme.of(context).hintColor, fontSize: 12),
-        ),
-        SizedBox(height: 4),
-        Text(
-          value,
-          style: TextStyle(
-            fontWeight: FontWeight.bold,
-            fontSize: 16,
-            color: color ?? Theme.of(context).textTheme.bodyLarge?.color,
-          ),
-        ),
-      ],
-    );
-  }
-
-  // Cash Card for Assets Tab
-  Widget _buildCashCard(PortfolioProvider portfolioProvider) {
-    return Card(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      elevation: 2,
-      margin: EdgeInsets.only(bottom: 16),
-      child: Padding(
-        padding: EdgeInsets.all(16),
-        child: Row(
-          children: [
-            CircleAvatar(
-              backgroundColor: Theme.of(context).primaryColor.withOpacity(0.1),
-              child: Icon(Icons.attach_money,
-                  color: Theme.of(context).primaryColor),
-            ),
-            SizedBox(width: 16),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Дансны үлдэгдэл',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                  ),
-                  SizedBox(height: 4),
-                  Text(
-                    'Хөрөнгө оруулалт хийх боломжтой',
-                    style: TextStyle(
-                        color: Theme.of(context).hintColor, fontSize: 14),
-                  ),
-                ],
-              ),
-            ),
-            Text(
-              '${portfolioProvider.cashBalance.toStringAsFixed(2)}\₮',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
-            ),
-          ],
-        ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 14),
+      child: Row(
+        children: [
+          Expanded(child: Text(period, style: t.bodyLarge)),
+          trailing,
+        ],
       ),
     );
   }
 
-  // Asset Card for Assets Tab
-  Widget _buildAssetCard(Holding holding) {
-    final currentValue = holding.currentValue;
-    final gainLossPercent = holding.profitLossPercentage;
+  // ---------------------------------------------------------------------------
+  // Данс цэнэглэх
+  // ---------------------------------------------------------------------------
 
-    return Card(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      elevation: 2,
-      margin: EdgeInsets.only(bottom: 8),
-      child: Padding(
-        padding: EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                CircleAvatar(
-                  backgroundColor:
-                  Theme.of(context).primaryColor.withOpacity(0.1),
-                  child: Text(
-                    holding.symbol[0],
-                    style: TextStyle(
-                      color: Theme.of(context).primaryColor,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-                SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        holding.symbol,
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 16,
-                          color: Colors.black,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      SizedBox(height: 4),
-                      Text(
-                        'Одоогоор: ${holding.effectivePrice.toStringAsFixed(2)}\₮ | Дундаж: ${holding.averageCost.toStringAsFixed(2)}\₮',
-                        style: TextStyle(
-                            color: Theme.of(context).hintColor, fontSize: 14),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            SizedBox(height: 16),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                _buildAssetDetailItem(
-                    'Тоо ширхэг', '${holding.quantity.toStringAsFixed(2)}'),
-                _buildAssetDetailItem(
-                    'Таньд байгаа', '${currentValue.toStringAsFixed(2)}\₮'),
-                _buildAssetDetailItem(
-                  'Өөрчлөлт',
-                  '${gainLossPercent.toStringAsFixed(2)}%',
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  // Add Cash Dialog
   void _showAddCashDialog(BuildContext context) {
-    final TextEditingController amountController = TextEditingController();
-
+    final amountController = TextEditingController();
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('Дансаа цэнэглэх'),
+        title: const Text('Дансаа цэнэглэх'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             TextField(
               controller: amountController,
-              decoration: InputDecoration(
-                labelText: 'Дүн (\₮)',
-                border: OutlineInputBorder(),
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: 'Дүн',
+                suffixText: '₮',
+                prefixIcon: Icon(Icons.payments_outlined),
               ),
-              keyboardType: TextInputType.numberWithOptions(decimal: true),
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final v in [100000, 500000, 1000000])
+                  ActionChip(
+                    label: Text('+${Fmt.mnt(v, compact: v >= 1000000)}'),
+                    onPressed: () => amountController.text = '$v',
+                  ),
+              ],
             ),
           ],
         ),
         actions: [
           TextButton(
-            onPressed: () {
-              Navigator.of(ctx).pop();
-            },
-            child: Text('Цуцлах'),
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Цуцлах'),
           ),
-          ElevatedButton(
+          FilledButton(
             onPressed: () {
-              final amount = double.tryParse(amountController.text);
+              final amount = double.tryParse(amountController.text.replaceAll(',', ''));
               if (amount != null && amount > 0) {
-                final portfolioProvider =
-                Provider.of<PortfolioProvider>(context, listen: false);
-                portfolioProvider.addCash(amount);
+                Provider.of<PortfolioProvider>(context, listen: false).addCash(amount);
                 Navigator.of(ctx).pop();
-
                 ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                        '${amount.toStringAsFixed(2)} \₮ таны данс руу нэмэгдлээ'),
-                    backgroundColor: Theme.of(context).primaryColor,
-                  ),
+                  SnackBar(content: Text('${Fmt.mnt(amount)} таны дансанд нэмэгдлээ')),
                 );
               } else {
                 ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text('Бүхэл тоо оруулна уу!'),
-                    backgroundColor: Colors.black,
-                  ),
+                  const SnackBar(content: Text('Зөв дүн оруулна уу')),
                 );
               }
             },
-            child: Text('Нэмэх'),
+            child: const Text('Нэмэх'),
           ),
         ],
       ),
@@ -1066,25 +493,310 @@ class _PortfolioScreenState extends State<PortfolioScreen>
   }
 }
 
-// Asset Detail Screen
-class AssetDetailScreen extends StatelessWidget {
-  final String assetName;
-  final Map<String, dynamic> assetData;
+// -----------------------------------------------------------------------------
+// Бүрэлдэхүүнүүд
+// -----------------------------------------------------------------------------
 
-  const AssetDetailScreen({
-    Key? key,
-    required this.assetName,
-    required this.assetData,
-  }) : super(key: key);
+/// Багцын нийт үнэлгээг харуулах градиент карт.
+class _HeroCard extends StatelessWidget {
+  final double total;
+  final double? pl;
+  final double plFraction;
+  final double? dayChange;
+  final double invested;
+  final double cash;
+  final int count;
+
+  const _HeroCard({
+    required this.total,
+    required this.pl,
+    required this.plFraction,
+    required this.dayChange,
+    required this.invested,
+    required this.cash,
+    required this.count,
+  });
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(assetName),
+    final t = Theme.of(context).textTheme;
+    return Container(
+      decoration: BoxDecoration(
+        gradient: AppColors.hero,
+        borderRadius: BorderRadius.circular(24),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.brand.withValues(alpha: 0.28),
+            blurRadius: 24,
+            offset: const Offset(0, 10),
+          ),
+        ],
       ),
-      body: Center(
-        child: Text('Asset Details Coming Soon'),
+      child: Stack(
+        children: [
+          // Чимэглэлийн тойрог
+          Positioned(
+            right: -40,
+            top: -50,
+            child: Container(
+              width: 170,
+              height: 170,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: Colors.white.withValues(alpha: 0.07),
+              ),
+            ),
+          ),
+          Positioned(
+            right: 40,
+            bottom: -70,
+            child: Container(
+              width: 140,
+              height: 140,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: Colors.white.withValues(alpha: 0.05),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Text('Нийт үнэлгээ',
+                        style: t.bodyMedium?.copyWith(color: Colors.white70)),
+                    const Spacer(),
+                    if (dayChange != null) _GlassPill(
+                      icon: Icons.today_rounded,
+                      text: 'Өнөөдөр ${Fmt.signedMnt(dayChange!)}',
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    Fmt.mnt(total),
+                    style: t.headlineMedium?.copyWith(
+                      color: Colors.white,
+                      fontSize: 34,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -1,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                if (pl != null)
+                  _GlassPill(
+                    icon: pl! >= 0 ? Icons.trending_up_rounded : Icons.trending_down_rounded,
+                    text: '${Fmt.signedMnt(pl!)}  (${Fmt.pct(plFraction)})',
+                    color: pl! > 0
+                        ? const Color(0xFF7CF0B0)
+                        : pl! < 0
+                            ? const Color(0xFFFFB4B6)
+                            : Colors.white,
+                  ),
+                const SizedBox(height: 20),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(child: StatTile('Хувьцаа', Fmt.mnt(invested, compact: true), light: true)),
+                      Expanded(child: StatTile('Бэлэн мөнгө', Fmt.mnt(cash, compact: true), light: true)),
+                      Expanded(child: StatTile('Төрөл', '$count', light: true)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _GlassPill extends StatelessWidget {
+  final IconData icon;
+  final String text;
+  final Color color;
+  const _GlassPill({required this.icon, required this.text, this.color = Colors.white});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: color),
+          const SizedBox(width: 4),
+          Text(text,
+              style: TextStyle(color: color, fontSize: 12.5, fontWeight: FontWeight.w600)),
+        ],
+      ),
+    );
+  }
+}
+
+/// Цагираг диаграм + тайлбар.
+class _AllocationView extends StatefulWidget {
+  final PortfolioProvider portfolio;
+  const _AllocationView({required this.portfolio});
+
+  @override
+  State<_AllocationView> createState() => _AllocationViewState();
+}
+
+class _AllocationViewState extends State<_AllocationView> {
+  int _touched = -1;
+
+  @override
+  Widget build(BuildContext context) {
+    final holdings = widget.portfolio.holdings;
+    final cash = widget.portfolio.cashBalance;
+    final total = widget.portfolio.totalValue;
+    if (total <= 0) return const SizedBox.shrink();
+
+    final cashColor = Theme.of(context).colorScheme.outlineVariant;
+    final ranked = holdings.where((h) => h.currentValue > 0).toList()
+      ..sort((a, b) => b.currentValue.compareTo(a.currentValue));
+    final items = <(String, double, Color)>[
+      for (var i = 0; i < ranked.length; i++)
+        (ranked[i].symbol, ranked[i].currentValue, AppColors.series(i)),
+      if (cash > 0) ('Бэлэн мөнгө', cash, cashColor),
+    ]..sort((a, b) => b.$2.compareTo(a.$2));
+
+    final t = Theme.of(context).textTheme;
+    final selected = _touched >= 0 && _touched < items.length ? items[_touched] : null;
+
+    return Row(
+      children: [
+        SizedBox(
+          width: 140,
+          height: 140,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              PieChart(
+                PieChartData(
+                  sectionsSpace: 2,
+                  centerSpaceRadius: 46,
+                  startDegreeOffset: -90,
+                  pieTouchData: PieTouchData(
+                    touchCallback: (event, response) {
+                      if (!event.isInterestedForInteractions ||
+                          response?.touchedSection == null) {
+                        if (_touched != -1) setState(() => _touched = -1);
+                        return;
+                      }
+                      setState(() =>
+                          _touched = response!.touchedSection!.touchedSectionIndex);
+                    },
+                  ),
+                  sections: [
+                    for (var i = 0; i < items.length; i++)
+                      PieChartSectionData(
+                        color: items[i].$3,
+                        value: items[i].$2,
+                        title: '',
+                        radius: i == _touched ? 24 : 20,
+                      ),
+                  ],
+                ),
+              ),
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    selected == null ? '${holdings.length}' : Fmt.pct(selected.$2 / total, signed: false, digits: 1),
+                    style: t.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+                  ),
+                  Text(
+                    selected == null ? 'хувьцаа' : selected.$1,
+                    style: t.labelSmall?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 16),
+        Expanded(
+          child: Column(
+            children: [
+              for (final item in items.take(6))
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 10,
+                        height: 10,
+                        decoration: BoxDecoration(
+                            color: item.$3, borderRadius: BorderRadius.circular(3)),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(item.$1,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w500)),
+                      ),
+                      Text(Fmt.pct(item.$2 / total, signed: false, digits: 1),
+                          style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w700)),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _EmptyHoldings extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return SurfaceCard(
+      margin: const EdgeInsets.only(top: 16),
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        children: [
+          Container(
+            width: 56,
+            height: 56,
+            decoration: BoxDecoration(
+              color: AppColors.brandSoft,
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: const Icon(Icons.rocket_launch_rounded, color: AppColors.brand),
+          ),
+          const SizedBox(height: 12),
+          Text('Анхны хувьцаагаа аваарай',
+              style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 4),
+          Text(
+            '"Зах зээл" хэсгээс МХБ-ийн хувьцааг сонгож, багцаа бүрдүүлээрэй.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: scheme.onSurfaceVariant),
+          ),
+        ],
       ),
     );
   }

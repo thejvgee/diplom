@@ -10,6 +10,7 @@ import '../providers/portfolio_provider.dart';
 import '../providers/user_preferences_provider.dart';
 import '../widgets/signal_explanation.dart';
 import 'goal_planner_screen.dart';
+import '../theme/app_theme.dart';
 
 /// Өөрийн AI зөвлөхийн дэлгэц (Gemini-гүй, утсан дээр тооцоолно).
 class PortfolioSuggestionsScreen extends StatefulWidget {
@@ -173,7 +174,7 @@ class _PortfolioSuggestionsScreenState
       padding: EdgeInsets.symmetric(vertical: 4),
       child: Row(
         children: [
-          Icon(Icons.check_circle, color: Colors.green, size: 16),
+          Icon(Icons.check_circle, color: AppColors.gain, size: 16),
           SizedBox(width: 8),
           Expanded(child: Text(text)),
         ],
@@ -330,10 +331,10 @@ class _PortfolioSuggestionsScreenState
   Widget _buildHealthCard(AdvisorReport report) {
     final h = report.health;
     final color = h.score >= 70
-        ? Colors.green
+        ? AppColors.gain
         : h.score >= 45
             ? Colors.orange
-            : Colors.red;
+            : AppColors.loss;
     return Card(
       child: Padding(
         padding: EdgeInsets.all(16),
@@ -420,7 +421,7 @@ class _PortfolioSuggestionsScreenState
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Icon(positive ? Icons.arrow_circle_up : Icons.arrow_circle_down,
-              color: positive ? Colors.green : Colors.orange, size: 18),
+              color: positive ? AppColors.gain : Colors.orange, size: 18),
           SizedBox(width: 8),
           Expanded(child: Text(text)),
         ],
@@ -518,13 +519,13 @@ class _PortfolioSuggestionsScreenState
     switch (s.type) {
       case SuggestionType.buy:
         icon = Icons.add_circle_outline;
-        color = Colors.green;
+        color = AppColors.gain;
       case SuggestionType.sell:
         icon = Icons.remove_circle_outline;
-        color = Colors.red;
+        color = AppColors.loss;
       case SuggestionType.hold:
         icon = Icons.pause_circle_outline;
-        color = Colors.blue;
+        color = AppColors.brand;
       case SuggestionType.allocate:
         icon = Icons.pie_chart_outline;
         color = Colors.purple;
@@ -610,7 +611,7 @@ class _PortfolioSuggestionsScreenState
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(success ? 'Гүйлгээ амжилттай' : 'Гүйлгээ амжилтгүй'),
-      backgroundColor: success ? Colors.green : Colors.red,
+      backgroundColor: success ? AppColors.gain : AppColors.loss,
     ));
     if (success) await _generate();
   }
@@ -626,7 +627,7 @@ class _PortfolioSuggestionsScreenState
     };
     final days = date == null ? null : DateTime.now().difference(date).inDays;
     final stale = advisor.isStale;
-    final color = stale ? Colors.orange.shade800 : Colors.green.shade700;
+    final color = stale ? Colors.orange.shade800 : AppColors.gain;
 
     return Padding(
       padding: EdgeInsets.only(bottom: 6),
@@ -745,9 +746,9 @@ class _PortfolioSuggestionsScreenState
         ),
         child: Row(
           children: [
-            Icon(Icons.error_outline, color: Colors.red),
+            Icon(Icons.error_outline, color: AppColors.loss),
             SizedBox(width: 12),
-            Expanded(child: Text(text, style: TextStyle(color: Colors.red))),
+            Expanded(child: Text(text, style: TextStyle(color: AppColors.loss))),
           ],
         ),
       );

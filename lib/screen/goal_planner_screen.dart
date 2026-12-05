@@ -10,6 +10,7 @@ import '../ai_engine/risk_profile.dart';
 import '../providers/advisor_provider.dart';
 import '../providers/portfolio_provider.dart';
 import '../providers/user_preferences_provider.dart';
+import '../theme/app_theme.dart';
 
 /// "N жилд X төгрөг хуримтлуулах" зорилгын төлөвлөгөө (Monte Carlo).
 class GoalPlannerScreen extends StatefulWidget {
@@ -124,7 +125,7 @@ class _GoalPlannerScreenState extends State<GoalPlannerScreen> {
           ),
           if (_error != null) ...[
             SizedBox(height: 8),
-            Text(_error!, style: TextStyle(color: Colors.red)),
+            Text(_error!, style: TextStyle(color: AppColors.loss)),
           ],
           if (_plan != null) ...[
             SizedBox(height: 16),
@@ -252,10 +253,10 @@ class _GoalPlannerScreenState extends State<GoalPlannerScreen> {
     final sliderMax = _roundUp(
         (c80.isFinite ? c80 : plan.target / plan.months) * 2 + 10000);
     final probColor = prob >= 0.75
-        ? Colors.green.shade700
+        ? AppColors.gain
         : prob >= 0.5
             ? Colors.orange.shade800
-            : Colors.red.shade700;
+            : AppColors.loss;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -310,7 +311,7 @@ class _GoalPlannerScreenState extends State<GoalPlannerScreen> {
                 Text(
                   'Хамгийн муу 10% хувилбарт дунджаар: '
                   '${_money.format(plan.worstTenPercent(_monthly))}₮',
-                  style: TextStyle(fontSize: 12, color: Colors.red.shade700),
+                  style: TextStyle(fontSize: 12, color: AppColors.loss),
                 ),
                 SizedBox(height: 16),
                 SizedBox(height: 220, child: _buildFanChart(plan, bands)),
@@ -366,7 +367,7 @@ class _GoalPlannerScreenState extends State<GoalPlannerScreen> {
           highBar,
           LineChartBarData(
             spots: spots(mid),
-            color: Colors.green.shade800,
+            color: AppColors.gain,
             barWidth: 2,
             dotData: FlDotData(show: false),
           ),
@@ -381,7 +382,7 @@ class _GoalPlannerScreenState extends State<GoalPlannerScreen> {
         extraLinesData: ExtraLinesData(horizontalLines: [
           HorizontalLine(
             y: plan.target,
-            color: Colors.red,
+            color: AppColors.loss,
             strokeWidth: 1.5,
             dashArray: [6, 4],
           ),

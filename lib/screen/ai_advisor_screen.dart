@@ -8,6 +8,7 @@ import '../providers/mse_market_provider.dart';
 import '../providers/portfolio_provider.dart';
 import '../providers/user_preferences_provider.dart';
 import 'ai_chatbot_screen.dart';
+import '../theme/app_theme.dart';
 
 class AIAdvisorScreen extends StatefulWidget {
   final String? geminiApiKey;
@@ -167,20 +168,20 @@ class _AIAdvisorScreenState extends State<AIAdvisorScreen> {
 
     switch (severity.toLowerCase()) {
       case 'high':
-        return Colors.red;
+        return AppColors.loss;
       case 'moderate':
         return Colors.orange;
       case 'low':
-        return Colors.blue;
+        return AppColors.brand;
       default:
         return Colors.grey;
     }
   }
 
   Color _getScoreColor(int score) {
-    if (score >= 80) return Colors.green;
+    if (score >= 80) return AppColors.gain;
     if (score >= 60) return Colors.orange;
-    return Colors.red;
+    return AppColors.loss;
   }
 
   Color _getRecommendationColor(String? recommendation) {
@@ -188,15 +189,15 @@ class _AIAdvisorScreenState extends State<AIAdvisorScreen> {
 
     switch (recommendation.toLowerCase()) {
       case 'strong buy':
-        return Colors.green.shade800;
+        return AppColors.gain;
       case 'buy':
-        return Colors.green;
+        return AppColors.gain;
       case 'hold':
         return Colors.orange;
       case 'sell':
-        return Colors.red;
+        return AppColors.loss;
       case 'strong sell':
-        return Colors.red.shade800;
+        return AppColors.loss;
       default:
         return Colors.grey;
     }
@@ -283,9 +284,9 @@ class _AIAdvisorScreenState extends State<AIAdvisorScreen> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(Icons.error_outline, size: 48, color: Colors.red),
+              Icon(Icons.error_outline, size: 48, color: AppColors.loss),
               SizedBox(height: 16),
-              Text('Something went wrong'),
+              Text('Алдаа гарлаа'),
               SizedBox(height: 8),
               Text(_errorMessage, textAlign: TextAlign.center),
               SizedBox(height: 24),
@@ -307,7 +308,7 @@ class _AIAdvisorScreenState extends State<AIAdvisorScreen> {
           IconButton(
             icon: Icon(Icons.refresh),
             onPressed: _loadData,
-            tooltip: 'Refresh data',
+            tooltip: 'Шинэчлэх',
           ),
           IconButton(
             icon: Icon(Icons.chat),
@@ -335,7 +336,7 @@ class _AIAdvisorScreenState extends State<AIAdvisorScreen> {
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
                     Text(
-                      'Багцийн Health Score',
+                      'Багцын эрүүл байдал',
                       style: Theme.of(context).textTheme.titleLarge,
                     ),
                     SizedBox(height: 16),
@@ -431,10 +432,10 @@ class _AIAdvisorScreenState extends State<AIAdvisorScreen> {
                 margin: EdgeInsets.only(bottom: 8),
                 child: ListTile(
                   leading: CircleAvatar(
-                    backgroundColor: Colors.blue.shade50,
+                    backgroundColor: AppColors.brandSoft,
                     child: Text(
                       _safeGetSymbol(recommendation),
-                      style: TextStyle(color: Colors.blue.shade700),
+                      style: TextStyle(color: AppColors.brand),
                     ),
                   ),
                   title: Row(
@@ -467,7 +468,7 @@ class _AIAdvisorScreenState extends State<AIAdvisorScreen> {
                     children: [
                       SizedBox(height: 4),
                       Text(_safeGetString(recommendation, 'reason',
-                          'No reason provided')),
+                          'Тайлбаргүй')),
                       SizedBox(height: 4),
                       Row(
                         children: [
@@ -531,7 +532,7 @@ class _AIAdvisorScreenState extends State<AIAdvisorScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       SizedBox(height: 4),
-                      Text(_safeGetString(alert, 'description', 'No description available')),
+                      Text(_safeGetString(alert, 'description', 'Тайлбар алга')),
                       SizedBox(height: 8),
                       Wrap(
                         spacing: 4,
@@ -569,7 +570,7 @@ class _AIAdvisorScreenState extends State<AIAdvisorScreen> {
               Card(
                 child: Padding(
                   padding: EdgeInsets.all(16),
-                  child: Text('No financial tips available'),
+                  child: Text('Зөвлөмж алга'),
                 ),
               )
             else
@@ -586,14 +587,14 @@ class _AIAdvisorScreenState extends State<AIAdvisorScreen> {
                         : _safeGetString(tip, 'category', '') == 'Debt Management'
                         ? Icons.credit_card
                         : Icons.lightbulb_outline,
-                    color: Colors.blue.shade700,
+                    color: AppColors.brand,
                   ),
                   title: Text(_safeGetString(tip, 'title', 'Tip')),
                   subtitle: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       SizedBox(height: 4),
-                      Text(_safeGetString(tip, 'description', 'No description available')),
+                      Text(_safeGetString(tip, 'description', 'Тайлбар алга')),
                       SizedBox(height: 4),
                       Container(
                         padding: EdgeInsets.symmetric(horizontal: 8, vertical: 2),
@@ -604,7 +605,7 @@ class _AIAdvisorScreenState extends State<AIAdvisorScreen> {
                         child: Text(
                           _safeGetString(tip, 'category', 'General'),
                           style: TextStyle(
-                            color: Colors.blue.shade800,
+                            color: AppColors.brand,
                             fontSize: 12,
                           ),
                         ),

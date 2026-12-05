@@ -10,7 +10,9 @@ import '../providers/crypto_market_provider.dart';
 import '../ai_engine/advisor_engine.dart';
 import '../providers/advisor_provider.dart';
 import '../providers/mse_market_provider.dart';
+import '../theme/app_theme.dart';
 import '../widgets/signal_explanation.dart';
+import '../widgets/ui.dart';
 import '../providers/portfolio_provider.dart';
 import '../services/crypto_service.dart';
 
@@ -23,6 +25,7 @@ class _MarketScreenState extends State<MarketScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
   bool isRefreshing = false;
+  String _query = '';
 
   @override
   void initState() {
@@ -55,35 +58,28 @@ class _MarketScreenState extends State<MarketScreen>
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text('Зах зээл'),
+        title: const Text('Зах зээл'),
         bottom: TabBar(
           controller: _tabController,
-          tabs: [
+          tabs: const [
             Tab(text: 'Хувьцаа'),
             Tab(text: 'Крипто'),
             Tab(text: 'Тойм'),
           ],
-          labelColor: Colors.white,
-          unselectedLabelColor: Colors.white,
-          labelStyle: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-          unselectedLabelStyle: TextStyle(fontSize: 16),
-          indicatorColor: Colors.white,
-          indicatorWeight: 3,
         ),
         actions: [
           IconButton(
+            tooltip: 'Шинэчлэх',
             icon: isRefreshing
-                ? SizedBox(
-                    width: 24,
-                    height: 24,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-                    ),
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
                   )
-                : Icon(Icons.refresh),
+                : const Icon(Icons.refresh_rounded),
             onPressed: isRefreshing ? null : _refreshCurrentTab,
           ),
+          const SizedBox(width: 4),
         ],
       ),
       body: RefreshIndicator(
@@ -91,9 +87,9 @@ class _MarketScreenState extends State<MarketScreen>
         child: TabBarView(
           controller: _tabController,
           children: [
-            _buildStocksTab(key: PageStorageKey('stocks-tab')),
-            _buildCryptoTab(key: PageStorageKey('crypto-tab')),
-            _buildSummaryTab(key: PageStorageKey('summary-tab')),
+            _buildStocksTab(key: const PageStorageKey('stocks-tab')),
+            _buildCryptoTab(key: const PageStorageKey('crypto-tab')),
+            _buildSummaryTab(key: const PageStorageKey('summary-tab')),
           ],
         ),
       ),
@@ -104,16 +100,24 @@ class _MarketScreenState extends State<MarketScreen>
   static final NumberFormat _count = NumberFormat('#,##0', 'en_US');
   static final NumberFormat _compact = NumberFormat.compact(locale: 'en_US');
 
+  Color get _muted => Theme.of(context).colorScheme.onSurfaceVariant;
+
   /// Хувьцааны таб: Монголын хөрөнгийн биржийн бодит ханш (open.mse.mn).
   Widget _buildStocksTab({Key? key}) {
     return Consumer<MseMarketProvider>(
       builder: (context, mse, _) {
-        final stocks = mse.visibleSecurities;
-        if (mse.isLoading && stocks.isEmpty) {
+        final q = _query.trim().toLowerCase();
+        final stocks = mse.visibleSecurities
+            .where((s) =>
+                q.isEmpty ||
+                s.symbol.toLowerCase().contains(q) ||
+                s.name.toLowerCase().contains(q))
+            .toList();
+        if (mse.isLoading && mse.visibleSecurities.isEmpty) {
           return ListView(
             key: key,
-            physics: AlwaysScrollableScrollPhysics(),
-            children: [
+            physics: const AlwaysScrollableScrollPhysics(),
+            children: const [
               SizedBox(height: 160),
               Center(child: CircularProgressIndicator()),
               SizedBox(height: 12),
@@ -124,19 +128,32 @@ class _MarketScreenState extends State<MarketScreen>
 
         return ListView.builder(
           key: key,
-          physics: AlwaysScrollableScrollPhysics(), // Ensure pull-to-refresh works
-          itemCount: stocks.length + 1,
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+          itemCount: stocks.length + 1 + (stocks.isEmpty ? 1 : 0),
           itemBuilder: (context, index) {
             if (index == 0) return _buildMseHeader(mse);
+            if (stocks.isEmpty) {
+              return Padding(
+                padding: const EdgeInsets.only(top: 48),
+                child: Center(
+                  child: Text('"$_query" олдсонгүй', style: TextStyle(color: _muted)),
+                ),
+              );
+            }
             final security = stocks[index - 1];
             final quote = mse.quoteFor(security.symbol);
-            return _buildTradableAssetCard(
-              symbol: security.symbol,
-              name: security.name,
-              price: quote?.price ?? 0,
-              isStock: true,
-              changePercent: quote?.changePercent,
+            final price = quote?.price ?? 0;
+            return SurfaceCard(
+              margin: const EdgeInsets.symmetric(vertical: 4),
+              padding: const EdgeInsets.symmetric(vertical: 2),
               onTap: () => _showStockDetails(security),
+              child: AssetRow(
+                symbol: security.symbol,
+                name: security.name,
+                price: price > 0 ? Fmt.mnt(price) : '—',
+                change: quote == null ? null : quote.changePercent / 100,
+              ),
             );
           },
         );
@@ -145,73 +162,98 @@ class _MarketScreenState extends State<MarketScreen>
   }
 
   Widget _buildMseHeader(MseMarketProvider mse) {
-    final marketOpen = mse.isMarketOpen;
+    final marketOpen = mse.isMarketOpen && !mse.isSnapshot;
     final updated = mse.lastUpdated;
     final snapshotTime = mse.snapshotTime;
     final updatedText = mse.isSnapshot
         ? (snapshotTime == null
             ? ''
-            : ' · ${DateFormat('yyyy-MM-dd HH:mm').format(snapshotTime)}-ийн байдлаар')
+            : ' · ${DateFormat('MM/dd HH:mm').format(snapshotTime)}')
         : updated == null
             ? ''
-            : ' · Шинэчлэгдсэн: ${DateFormat('HH:mm:ss').format(updated)}';
+            : ' · ${DateFormat('HH:mm:ss').format(updated)}';
     final statusText = mse.isSnapshot
         // Вэб: GitHub Actions өдөрт нэг удаа (хаалтын дараа) нийтэлнэ.
-        ? 'Вэб хувилбар · өдрийн хаалтын ханш'
+        ? 'Өдрийн хаалтын ханш'
         : marketOpen
-            ? 'Арилжаа явагдаж байна (1 мин тутам шинэчилнэ)'
-            : 'Арилжаа хаалттай · сүүлийн арилжааны ханш';
+            ? 'Арилжаа нээлттэй · 1 мин тутам'
+            : 'Арилжаа хаалттай';
+    final statusColor = marketOpen ? AppColors.gain : _muted;
 
-    return Padding(
-      padding: EdgeInsets.fromLTRB(12, 8, 12, 4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.circle,
-                  size: 10,
-                  color: marketOpen && !mse.isSnapshot
-                      ? Colors.green
-                      : Colors.grey),
-              SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  statusText,
-                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-                ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TextField(
+          onChanged: (v) => setState(() => _query = v),
+          decoration: InputDecoration(
+            hintText: 'Хувьцаа хайх (жиш: APU, Хаан)',
+            prefixIcon: const Icon(Icons.search_rounded),
+            isDense: true,
+            suffixIcon: _query.isEmpty
+                ? null
+                : IconButton(
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: () => setState(() => _query = ''),
+                  ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                color: statusColor.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(999),
               ),
-              if (mse.isRefreshing)
-                SizedBox(
-                  width: 14,
-                  height: 14,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-            ],
-          ),
-          SizedBox(height: 4),
-          Text(
-            'Эх сурвалж: open.mse.mn$updatedText',
-            style: TextStyle(fontSize: 12, color: Colors.grey),
-          ),
-          if (mse.error != null) ...[
-            SizedBox(height: 8),
-            Text(mse.error!, style: TextStyle(color: Colors.red, fontSize: 12)),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 7,
+                    height: 7,
+                    decoration: BoxDecoration(color: statusColor, shape: BoxShape.circle),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(statusText,
+                      style: TextStyle(
+                          color: statusColor, fontWeight: FontWeight.w600, fontSize: 12)),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text('open.mse.mn$updatedText',
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12, color: _muted)),
+            ),
+            if (mse.isRefreshing)
+              const SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
           ],
-          SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            children: [
-              for (final c in [1, 2, 3])
-                ChoiceChip(
-                  label: Text('${['I', 'II', 'III'][c - 1]} ангилал'),
-                  selected: mse.category == c,
-                  onSelected: (_) => mse.setCategory(c),
-                ),
-            ],
-          ),
+        ),
+        if (mse.error != null) ...[
+          const SizedBox(height: 8),
+          Text(mse.error!, style: const TextStyle(color: AppColors.loss, fontSize: 12)),
         ],
-      ),
+        const SizedBox(height: 10),
+        SizedBox(
+          width: double.infinity,
+          child: SegmentedButton<int>(
+            showSelectedIcon: false,
+            segments: [
+              for (final c in [1, 2, 3])
+                ButtonSegment(value: c, label: Text('${['I', 'II', 'III'][c - 1]} ангилал')),
+            ],
+            selected: {mse.category},
+            onSelectionChanged: (s) => mse.setCategory(s.first),
+          ),
+        ),
+        const SizedBox(height: 8),
+      ],
     );
   }
 
@@ -226,78 +268,111 @@ class _MarketScreenState extends State<MarketScreen>
       showDragHandle: true,
       builder: (ctx) => DraggableScrollableSheet(
         expand: false,
-        initialChildSize: 0.8,
+        initialChildSize: 0.85,
         maxChildSize: 0.95,
         builder: (ctx, scrollController) => Consumer<MseMarketProvider>(
           builder: (ctx, mse, _) {
             final q = mse.quoteFor(security.symbol);
+            final t = Theme.of(ctx).textTheme;
             return ListView(
               controller: scrollController,
-              padding: EdgeInsets.fromLTRB(16, 0, 16, 24),
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
               children: [
-                Text(security.name, style: Theme.of(ctx).textTheme.titleLarge),
-                Text(
-                  '${security.symbol}${q != null && q.isin.isNotEmpty ? ' · ${q.isin}' : ''}',
-                  style: TextStyle(color: Colors.grey),
+                Row(
+                  children: [
+                    SymbolAvatar(security.symbol, size: 48),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(security.symbol,
+                              style: t.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+                          Text(
+                            '${security.name}${q != null && q.isin.isNotEmpty ? ' · ${q.isin}' : ''}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: t.bodySmall?.copyWith(color: _muted),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-                SizedBox(height: 12),
+                const SizedBox(height: 20),
                 if (q == null)
-                  Text('Ханш хараахан ирээгүй байна.')
+                  const Text('Ханш хараахан ирээгүй байна.')
                 else ...[
                   Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
+                    crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
                       Text(
-                        '${_money.format(q.price)}₮',
-                        style: Theme.of(ctx)
-                            .textTheme
-                            .headlineMedium
-                            ?.copyWith(fontWeight: FontWeight.bold),
+                        Fmt.mnt(q.price),
+                        style: t.headlineMedium?.copyWith(
+                            fontWeight: FontWeight.w800, letterSpacing: -0.8),
                       ),
-                      SizedBox(width: 12),
-                      Text(
-                        '${q.change > 0 ? '+' : ''}${_money.format(q.change)} '
-                        '(${q.changePercent > 0 ? '+' : ''}${q.changePercent.toStringAsFixed(2)}%)',
-                        style: TextStyle(
-                          fontSize: 16,
-                          color: q.change > 0
-                              ? Colors.green
-                              : q.change < 0
-                                  ? Colors.red
-                                  : Colors.grey,
+                      const SizedBox(width: 10),
+                      ChangePill(q.changePercent / 100),
+                    ],
+                  ),
+                  if (q.change != 0)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text('Өмнөх хаалтаас ${Fmt.signedMnt(q.change)}',
+                          style: t.bodySmall?.copyWith(color: AppColors.change(q.change))),
+                    ),
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: FilledButton.icon(
+                          style: FilledButton.styleFrom(backgroundColor: AppColors.gain),
+                          icon: const Icon(Icons.add_rounded),
+                          label: const Text('Авах'),
+                          onPressed: q.price <= 0
+                              ? null
+                              : () => _showTradeDialog(
+                                    context: context,
+                                    symbol: security.symbol,
+                                    name: security.name,
+                                    currentPrice: q.price,
+                                    isBuy: true,
+                                  ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: AppColors.lossSoft,
+                            foregroundColor: AppColors.loss,
+                          ),
+                          icon: const Icon(Icons.remove_rounded),
+                          label: const Text('Зарах'),
+                          onPressed: q.price <= 0
+                              ? null
+                              : () => _showTradeDialog(
+                                    context: context,
+                                    symbol: security.symbol,
+                                    name: security.name,
+                                    currentPrice: q.price,
+                                    isBuy: false,
+                                  ),
                         ),
                       ),
                     ],
                   ),
-                  SizedBox(height: 12),
-                  _detailRow('Өмнөх хаалт', '${_money.format(q.previousClose)}₮'),
-                  _detailRow('Нээлт', '${_money.format(q.open)}₮'),
-                  _detailRow('Өдрийн хязгаар',
-                      '${_money.format(q.dayLow)} – ${_money.format(q.dayHigh)}₮'),
-                  _detailRow('VWAP', '${_money.format(q.vwap)}₮'),
-                  _detailRow('Авах дээд үнэ',
-                      '${_money.format(q.bidPrice)}₮ × ${_count.format(q.bidQty)}'),
-                  _detailRow('Зарах доод үнэ',
-                      '${_money.format(q.askPrice)}₮ × ${_count.format(q.askQty)}'),
-                  _detailRow('Арилжигдсан ширхэг', _count.format(q.volume)),
-                  _detailRow('Арилжааны дүн', '${_count.format(q.turnover)}₮'),
-                  _detailRow('Хэлцлийн тоо', _count.format(q.trades)),
-                  _detailRow('52 долоо хоног',
-                      '${_money.format(q.week52Low)} – ${_money.format(q.week52High)}₮'),
-                  _detailRow('Зах зээлийн үнэлгээ', '${_compact.format(q.marketCap)}₮'),
                 ],
-                _buildAiSection(ctx, security.symbol),
-                SizedBox(height: 20),
-                Text('Сүүлийн 3 сарын хаалтын ханш',
-                    style: Theme.of(ctx).textTheme.titleMedium),
-                SizedBox(height: 12),
+                const SizedBox(height: 24),
+                Text('Сүүлийн 3 сарын хаалтын ханш', style: t.titleMedium),
+                const SizedBox(height: 12),
                 SizedBox(
-                  height: 220,
+                  height: 200,
                   child: FutureBuilder<List<MseDailyBar>>(
                     future: historyFuture,
                     builder: (ctx, snap) {
                       if (snap.connectionState != ConnectionState.done) {
-                        return Center(child: CircularProgressIndicator());
+                        return const Center(child: CircularProgressIndicator());
                       }
                       if (snap.hasError) {
                         return Center(
@@ -307,11 +382,66 @@ class _MarketScreenState extends State<MarketScreen>
                     },
                   ),
                 ),
+                if (q != null) ...[
+                  const SizedBox(height: 24),
+                  Text('Арилжааны үзүүлэлт', style: t.titleMedium),
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: Theme.of(ctx).colorScheme.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: _statGrid([
+                      ('Өмнөх хаалт', Fmt.mnt(q.previousClose)),
+                      ('Нээлт', Fmt.mnt(q.open)),
+                      ('Өдрийн доод', Fmt.mnt(q.dayLow)),
+                      ('Өдрийн дээд', Fmt.mnt(q.dayHigh)),
+                      ('VWAP', Fmt.mnt(q.vwap)),
+                      ('Хэлцэл', _count.format(q.trades)),
+                      ('Авах дээд', '${_money.format(q.bidPrice)} × ${_count.format(q.bidQty)}'),
+                      ('Зарах доод', '${_money.format(q.askPrice)} × ${_count.format(q.askQty)}'),
+                      ('Ширхэг', _count.format(q.volume)),
+                      ('Арилжааны дүн', Fmt.mnt(q.turnover, compact: true)),
+                      ('52 д/х доод', Fmt.mnt(q.week52Low)),
+                      ('52 д/х дээд', Fmt.mnt(q.week52High)),
+                      ('Зах зээлийн үнэлгээ', '${_compact.format(q.marketCap)}₮'),
+                    ]),
+                  ),
+                ],
+                _buildAiSection(ctx, security.symbol),
               ],
             );
           },
         ),
       ),
+    );
+  }
+
+  Widget _statGrid(List<(String, String)> items) {
+    final t = Theme.of(context).textTheme;
+    return LayoutBuilder(
+      builder: (context, c) {
+        final w = (c.maxWidth - 12) / 2;
+        return Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          children: [
+            for (final (label, value) in items)
+              SizedBox(
+                width: w,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(label, style: t.labelSmall?.copyWith(color: _muted)),
+                    const SizedBox(height: 2),
+                    Text(value, style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w700)),
+                  ],
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 
@@ -322,113 +452,142 @@ class _MarketScreenState extends State<MarketScreen>
     final signal = signals?.signalFor(symbol);
     if (signals == null || signal == null) {
       return Padding(
-        padding: EdgeInsets.only(top: 16),
-        child: Text(
-          'AI дохио: энэ хувьцаанд загварын таамаг алга (III ангилал эсвэл '
-          'арилжааны түүх хангалтгүй).',
-          style: TextStyle(fontSize: 12, color: Theme.of(ctx).hintColor),
+        padding: const EdgeInsets.only(top: 20),
+        child: Row(
+          children: [
+            Icon(Icons.info_outline_rounded, size: 16, color: _muted),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                'AI дохио алга: III ангилал эсвэл арилжааны түүх хангалтгүй.',
+                style: TextStyle(fontSize: 12, color: _muted),
+              ),
+            ),
+          ],
         ),
       );
     }
     return Padding(
-      padding: EdgeInsets.only(top: 20),
+      padding: const EdgeInsets.only(top: 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('AI шинжилгээ', style: Theme.of(ctx).textTheme.titleMedium),
-          SizedBox(height: 8),
-          SignalExplanation(
-            signal: signal,
-            baseRate: AdvisorEngine(signals).baseRate,
+          Row(
+            children: [
+              const Icon(Icons.auto_awesome_rounded, size: 18, color: AppColors.brand),
+              const SizedBox(width: 6),
+              Text('AI шинжилгээ', style: Theme.of(ctx).textTheme.titleMedium),
+            ],
+          ),
+          const SizedBox(height: 10),
+          SurfaceCard(
+            margin: EdgeInsets.zero,
+            child: SignalExplanation(
+              signal: signal,
+              baseRate: AdvisorEngine(signals).baseRate,
+            ),
           ),
         ],
       ),
     );
   }
 
-  Widget _detailRow(String label, String value) {
-    return Padding(
-      padding: EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        children: [
-          Expanded(child: Text(label, style: TextStyle(color: Colors.grey[700]))),
-          Text(value, style: TextStyle(fontWeight: FontWeight.w600)),
-        ],
+  LineChartData _lineData(
+    List<double> values, {
+    Widget Function(double, TitleMeta)? bottom,
+    double? bottomInterval,
+    LineTouchTooltipData? tooltip,
+  }) {
+    final color = AppColors.change(values.last - values.first);
+    final labelStyle = TextStyle(fontSize: 10, color: _muted);
+    return LineChartData(
+      gridData: FlGridData(
+        drawVerticalLine: false,
+        getDrawingHorizontalLine: (_) => FlLine(
+          color: Theme.of(context).colorScheme.outlineVariant,
+          strokeWidth: 1,
+          dashArray: [4, 4],
+        ),
       ),
+      borderData: FlBorderData(show: false),
+      titlesData: FlTitlesData(
+        topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+        rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+        leftTitles: AxisTitles(
+          sideTitles: SideTitles(
+            showTitles: true,
+            reservedSize: 42,
+            getTitlesWidget: (v, meta) => v == meta.max || v == meta.min
+                ? const SizedBox.shrink()
+                : Text(_compact.format(v), style: labelStyle),
+          ),
+        ),
+        bottomTitles: AxisTitles(
+          sideTitles: SideTitles(
+            showTitles: bottom != null,
+            reservedSize: 22,
+            interval: bottomInterval,
+            getTitlesWidget: bottom == null
+                ? defaultGetTitle
+                : (v, meta) => DefaultTextStyle.merge(style: labelStyle, child: bottom(v, meta)),
+          ),
+        ),
+      ),
+      lineTouchData: LineTouchData(touchTooltipData: tooltip ?? LineTouchTooltipData(
+        tooltipBgColor: AppColors.brandDark,
+      )),
+      lineBarsData: [
+        LineChartBarData(
+          spots: [for (var i = 0; i < values.length; i++) FlSpot(i.toDouble(), values[i])],
+          isCurved: true,
+          preventCurveOverShooting: true,
+          color: color,
+          barWidth: 2.2,
+          dotData: const FlDotData(show: false),
+          belowBarData: BarAreaData(
+            show: true,
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [color.withValues(alpha: 0.2), color.withValues(alpha: 0.0)],
+            ),
+          ),
+        ),
+      ],
     );
   }
 
   Widget _buildHistoryChart(List<MseDailyBar> allBars) {
-    final cutoff = DateTime.now().subtract(Duration(days: 92));
+    final cutoff = DateTime.now().subtract(const Duration(days: 92));
     var bars = allBars.where((b) => b.date.isAfter(cutoff)).toList();
     if (bars.length < 2) {
       // Сүүлийн 3 сард арилжаа бага байсан бол сүүлийн 60 арилжааг харуулна.
       bars = allBars.length > 60 ? allBars.sublist(allBars.length - 60) : allBars;
     }
     if (bars.length < 2) {
-      return Center(child: Text('Арилжааны түүх хангалтгүй байна'));
+      return Center(
+          child: Text('Арилжааны түүх хангалтгүй байна', style: TextStyle(color: _muted)));
     }
 
-    final up = bars.last.close >= bars.first.close;
-    final color = up ? Colors.green : Colors.red;
-    final labelEvery = (bars.length / 4).ceilToDouble();
-
     return LineChart(
-      LineChartData(
-        gridData: FlGridData(show: true, drawVerticalLine: false),
-        borderData: FlBorderData(show: false),
-        titlesData: FlTitlesData(
-          topTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
-          rightTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
-          leftTitles: AxisTitles(
-            sideTitles: SideTitles(
-              showTitles: true,
-              reservedSize: 44,
-              getTitlesWidget: (value, meta) => Text(
-                _compact.format(value),
-                style: TextStyle(fontSize: 10),
-              ),
-            ),
-          ),
-          bottomTitles: AxisTitles(
-            sideTitles: SideTitles(
-              showTitles: true,
-              reservedSize: 22,
-              interval: labelEvery,
-              getTitlesWidget: (value, meta) {
-                final i = value.toInt();
-                if (i < 0 || i >= bars.length) return SizedBox.shrink();
-                return Text(
-                  DateFormat('MM/dd').format(bars[i].date),
-                  style: TextStyle(fontSize: 10),
-                );
-              },
-            ),
-          ),
+      _lineData(
+        bars.map((b) => b.close).toList(),
+        bottomInterval: (bars.length / 4).ceilToDouble(),
+        bottom: (value, meta) {
+          final i = value.toInt();
+          if (i < 0 || i >= bars.length) return const SizedBox.shrink();
+          return Text(DateFormat('MM/dd').format(bars[i].date));
+        },
+        tooltip: LineTouchTooltipData(
+          tooltipBgColor: AppColors.brandDark,
+          getTooltipItems: (spots) => spots
+              .map((s) => LineTooltipItem(
+                    '${DateFormat('yyyy-MM-dd').format(bars[s.x.toInt()].date)}\n'
+                    '${Fmt.mnt(s.y)}',
+                    const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
+                  ))
+              .toList(),
         ),
-        lineTouchData: LineTouchData(
-          touchTooltipData: LineTouchTooltipData(
-            getTooltipItems: (spots) => spots
-                .map((s) => LineTooltipItem(
-                      '${DateFormat('yyyy-MM-dd').format(bars[s.x.toInt()].date)}\n'
-                      '${_money.format(s.y)}₮',
-                      TextStyle(color: Colors.white, fontSize: 12),
-                    ))
-                .toList(),
-          ),
-        ),
-        lineBarsData: [
-          LineChartBarData(
-            spots: [
-              for (var i = 0; i < bars.length; i++)
-                FlSpot(i.toDouble(), bars[i].close),
-            ],
-            color: color,
-            barWidth: 2,
-            dotData: FlDotData(show: false),
-            belowBarData: BarAreaData(show: true, color: color.withOpacity(0.12)),
-          ),
-        ],
       ),
     );
   }
@@ -442,121 +601,123 @@ class _MarketScreenState extends State<MarketScreen>
         final updated = crypto.lastUpdated;
         return ListView(
           key: key,
-          physics: AlwaysScrollableScrollPhysics(),
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
           children: [
-            Padding(
-              padding: EdgeInsets.fromLTRB(12, 8, 12, 4),
-              child: Text(
-                'Эх сурвалж: Binance · 1\$ = ${rate == null ? '—' : _money.format(rate)}₮'
-                '${updated == null ? '' : ' · ${DateFormat('HH:mm:ss').format(updated)}'}',
-                style: TextStyle(fontSize: 12, color: Colors.grey),
-              ),
+            Row(
+              children: [
+                Icon(Icons.currency_exchange_rounded, size: 14, color: _muted),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'Binance · 1\$ = ${rate == null ? '—' : _money.format(rate)}₮'
+                    '${updated == null ? '' : ' · ${DateFormat('HH:mm:ss').format(updated)}'}',
+                    style: TextStyle(fontSize: 12, color: _muted),
+                  ),
+                ),
+              ],
             ),
             if (crypto.error != null)
               Padding(
-                padding: EdgeInsets.symmetric(horizontal: 12),
+                padding: const EdgeInsets.only(top: 8),
                 child: Text(crypto.error!,
-                    style: TextStyle(color: Colors.red, fontSize: 12)),
+                    style: const TextStyle(color: AppColors.loss, fontSize: 12)),
               ),
             if (quotes.isEmpty && crypto.error == null)
-              Padding(
+              const Padding(
                 padding: EdgeInsets.only(top: 120),
                 child: Center(child: CircularProgressIndicator()),
               ),
-            for (final q in quotes) ...[
-              _buildTradableAssetCard(
-                symbol: q.symbol,
-                name: q.name,
-                price: crypto.priceMnt(q.symbol),
-                isStock: false,
-                changePercent: q.changePercent,
-              ),
-              _buildCryptoChart(q, crypto.hourlyCloses(q.symbol)),
-            ],
+            const SizedBox(height: 4),
+            for (final q in quotes)
+              _buildCryptoCard(q, crypto.priceMnt(q.symbol), crypto.hourlyCloses(q.symbol)),
           ],
         );
       },
     );
   }
 
-  Widget _buildCryptoChart(CryptoQuote q, List<double>? closes) {
-    return Card(
-      margin: EdgeInsets.fromLTRB(12, 0, 12, 12),
-      child: Padding(
-        padding: EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('${q.name} — сүүлийн 48 цаг (USD)',
-                style: Theme.of(context).textTheme.titleSmall),
-            Text(
-              '24ц хязгаар: \$${_money.format(q.lowUsd)} – \$${_money.format(q.highUsd)}',
-              style: TextStyle(fontSize: 12, color: Colors.grey),
-            ),
-            SizedBox(height: 8),
-            SizedBox(
-              height: 160,
+  Widget _buildCryptoCard(CryptoQuote q, double price, List<double>? closes) {
+    final canTrade = price > 0;
+    return SurfaceCard(
+      padding: const EdgeInsets.fromLTRB(4, 6, 4, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          AssetRow(
+            symbol: q.symbol,
+            name: q.name,
+            caption: '${q.name} · 24ц \$${_money.format(q.lowUsd)}–\$${_money.format(q.highUsd)}',
+            price: canTrade ? Fmt.mnt(price) : '—',
+            change: q.changePercent / 100,
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 4, 12, 0),
+            child: SizedBox(
+              height: 120,
               child: closes == null || closes.length < 2
-                  ? Center(child: CircularProgressIndicator())
-                  : _buildLineChart(closes),
-            ),
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton.icon(
-                icon: Icon(Icons.open_in_new, size: 16),
-                label: Text('TradingView дээр нээх'),
-                onPressed: () => launchUrl(
-                  Uri.parse(
-                      'https://www.tradingview.com/chart/?symbol=BINANCE:${q.symbol}USDT'),
-                  mode: LaunchMode.externalApplication,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildLineChart(List<double> values) {
-    final up = values.last >= values.first;
-    final color = up ? Colors.green : Colors.red;
-    return LineChart(
-      LineChartData(
-        gridData: FlGridData(show: true, drawVerticalLine: false),
-        borderData: FlBorderData(show: false),
-        titlesData: FlTitlesData(
-          topTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
-          rightTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
-          bottomTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
-          leftTitles: AxisTitles(
-            sideTitles: SideTitles(
-              showTitles: true,
-              reservedSize: 44,
-              getTitlesWidget: (v, meta) =>
-                  Text(_compact.format(v), style: TextStyle(fontSize: 10)),
+                  ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
+                  : LineChart(_lineData(closes)),
             ),
           ),
-        ),
-        lineBarsData: [
-          LineChartBarData(
-            spots: [
-              for (var i = 0; i < values.length; i++)
-                FlSpot(i.toDouble(), values[i])
-            ],
-            color: color,
-            barWidth: 2,
-            dotData: FlDotData(show: false),
-            belowBarData:
-                BarAreaData(show: true, color: color.withOpacity(0.12)),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+            child: Row(
+              children: [
+                Expanded(
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(
+                        backgroundColor: AppColors.gain, minimumSize: const Size(0, 40)),
+                    onPressed: !canTrade
+                        ? null
+                        : () => _showTradeDialog(
+                              context: context,
+                              symbol: q.symbol,
+                              name: q.name,
+                              currentPrice: price,
+                              isBuy: true,
+                            ),
+                    child: const Text('Авах'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.lossSoft,
+                      foregroundColor: AppColors.loss,
+                      minimumSize: const Size(0, 40),
+                    ),
+                    onPressed: !canTrade
+                        ? null
+                        : () => _showTradeDialog(
+                              context: context,
+                              symbol: q.symbol,
+                              name: q.name,
+                              currentPrice: price,
+                              isBuy: false,
+                            ),
+                    child: const Text('Зарах'),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                IconButton(
+                  tooltip: 'TradingView дээр нээх',
+                  icon: const Icon(Icons.open_in_new_rounded, size: 20),
+                  onPressed: () => launchUrl(
+                    Uri.parse('https://www.tradingview.com/chart/?symbol=BINANCE:${q.symbol}USDT'),
+                    mode: LaunchMode.externalApplication,
+                  ),
+                ),
+              ],
+            ),
           ),
         ],
       ),
     );
   }
 
-  /// Тойм таб: татсан бодит ханшаас өнөөдрийн зах зээлийн тоймыг гаргана
-  /// (өмнөх зохиомол "мэдээ"-ний оронд).
+  /// Тойм таб: татсан бодит ханшаас өнөөдрийн зах зээлийн тоймыг гаргана.
   Widget _buildSummaryTab({Key? key}) {
     return Consumer<MseMarketProvider>(
       builder: (context, mse, _) {
@@ -567,13 +728,13 @@ class _MarketScreenState extends State<MarketScreen>
         if (quotes.isEmpty) {
           return ListView(
             key: key,
-            physics: AlwaysScrollableScrollPhysics(),
+            physics: const AlwaysScrollableScrollPhysics(),
             children: [
-              SizedBox(height: 160),
+              const SizedBox(height: 160),
               Center(
                 child: mse.isLoading
-                    ? CircularProgressIndicator()
-                    : Text('Ханшийн мэдээлэл алга'),
+                    ? const CircularProgressIndicator()
+                    : const Text('Ханшийн мэдээлэл алга'),
               ),
             ],
           );
@@ -587,6 +748,7 @@ class _MarketScreenState extends State<MarketScreen>
           ..sort((a, b) => b.turnover.compareTo(a.turnover));
         final up = traded.where((q) => q.change > 0).length;
         final down = traded.where((q) => q.change < 0).length;
+        final flat = traded.length - up - down;
         final turnover = traded.fold<double>(0, (a, q) => a + q.turnover);
         const cats = ['I', 'II', 'III'];
         // Вэб хувилбарт ханш нь нийтлэгдсэн snapshot-ийн цагийнх.
@@ -594,35 +756,65 @@ class _MarketScreenState extends State<MarketScreen>
 
         return ListView(
           key: key,
-          physics: AlwaysScrollableScrollPhysics(),
-          padding: EdgeInsets.all(12),
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
           children: [
-            Text(
-              '${cats[mse.category - 1]} ангиллын ${quotes.length} хувьцаа · '
-              'сүүлийн арилжааны өдөр · open.mse.mn'
-              '${updated == null ? '' : ' · ${DateFormat('HH:mm').format(updated)}'}',
-              style: TextStyle(fontSize: 12, color: Colors.grey),
-            ),
-            SizedBox(height: 8),
-            Card(
-              child: Padding(
-                padding: EdgeInsets.all(16),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceAround,
-                  children: [
-                    _summaryStat('Арилжсан', '${traded.length}'),
-                    _summaryStat('Өссөн', '$up', Colors.green),
-                    _summaryStat('Буурсан', '$down', Colors.red),
-                    _summaryStat('Нийт дүн', '${_compact.format(turnover)}₮'),
-                  ],
-                ),
+            Container(
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                gradient: AppColors.hero,
+                borderRadius: BorderRadius.circular(22),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${cats[mse.category - 1]} ангилал · ${quotes.length} хувьцаа'
+                    '${updated == null ? '' : ' · ${DateFormat('MM/dd HH:mm').format(updated)}'}',
+                    style: const TextStyle(color: Colors.white70, fontSize: 12),
+                  ),
+                  const SizedBox(height: 6),
+                  Text('Арилжааны дүн',
+                      style: const TextStyle(color: Colors.white70, fontSize: 13)),
+                  Text(Fmt.mnt(turnover, compact: true),
+                      style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 28,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.6)),
+                  const SizedBox(height: 14),
+                  // Өссөн / буурсан харьцааны зурвас
+                  if (traded.isNotEmpty)
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(999),
+                      child: SizedBox(
+                        height: 8,
+                        child: Row(
+                          children: [
+                            if (up > 0) Expanded(flex: up, child: Container(color: const Color(0xFF5BE49B))),
+                            if (flat > 0) Expanded(flex: flat, child: Container(color: Colors.white38)),
+                            if (down > 0) Expanded(flex: down, child: Container(color: const Color(0xFFFF8A8E))),
+                          ],
+                        ),
+                      ),
+                    ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(child: StatTile('Арилжсан', '${traded.length}', light: true)),
+                      Expanded(child: StatTile('Өссөн', '$up', light: true, valueColor: const Color(0xFF7CF0B0))),
+                      Expanded(child: StatTile('Буурсан', '$down', light: true, valueColor: const Color(0xFFFFB4B6))),
+                      Expanded(child: StatTile('Хэвээр', '$flat', light: true)),
+                    ],
+                  ),
+                ],
               ),
             ),
-            _summaryList('Хамгийн их өссөн',
+            _summaryList('Хамгийн их өссөн', Icons.trending_up_rounded,
                 gainers.where((q) => q.change > 0).take(5), mse),
-            _summaryList('Хамгийн их буурсан',
+            _summaryList('Хамгийн их буурсан', Icons.trending_down_rounded,
                 losers.where((q) => q.change < 0).take(5), mse),
-            _summaryList('Хамгийн идэвхтэй (арилжааны дүнгээр)',
+            _summaryList('Хамгийн идэвхтэй', Icons.local_fire_department_rounded,
                 active.take(5), mse,
                 showTurnover: true),
           ],
@@ -631,190 +823,47 @@ class _MarketScreenState extends State<MarketScreen>
     );
   }
 
-  Widget _summaryStat(String label, String value, [Color? color]) => Column(
-        children: [
-          Text(value,
-              style: TextStyle(
-                  fontSize: 18, fontWeight: FontWeight.bold, color: color)),
-          Text(label, style: TextStyle(fontSize: 12, color: Colors.grey)),
-        ],
-      );
-
   Widget _summaryList(
     String title,
+    IconData icon,
     Iterable<MseQuote> items,
     MseMarketProvider mse, {
     bool showTurnover = false,
   }) {
     final list = items.toList();
-    if (list.isEmpty) return SizedBox.shrink();
-    return Card(
-      child: Padding(
-        padding: EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(title, style: Theme.of(context).textTheme.titleMedium),
-            for (final q in list)
-              ListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                title: Text(q.symbol,
-                    style: TextStyle(fontWeight: FontWeight.bold)),
-                subtitle: Text(mse.securityFor(q.symbol)?.name ?? '',
-                    overflow: TextOverflow.ellipsis),
-                trailing: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(showTurnover
-                        ? '${_compact.format(q.turnover)}₮'
-                        : '${_money.format(q.price)}₮'),
-                    Text(
-                      '${q.changePercent > 0 ? '+' : ''}${q.changePercent.toStringAsFixed(2)}%',
-                      style: TextStyle(
-                        color: q.change > 0
-                            ? Colors.green
-                            : q.change < 0
-                                ? Colors.red
-                                : Colors.grey,
-                      ),
-                    ),
-                  ],
+    if (list.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SectionHeader(title,
+            trailing: Icon(icon, size: 20, color: _muted)),
+        SurfaceCard(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Column(
+            children: [
+              for (var i = 0; i < list.length; i++) ...[
+                if (i > 0) const Divider(indent: 66, endIndent: 12),
+                AssetRow(
+                  symbol: list[i].symbol,
+                  name: mse.securityFor(list[i].symbol)?.name ?? '',
+                  price: showTurnover
+                      ? Fmt.mnt(list[i].turnover, compact: true)
+                      : Fmt.mnt(list[i].price),
+                  change: list[i].changePercent / 100,
+                  onTap: () {
+                    final sec = mse.securityFor(list[i].symbol);
+                    if (sec != null) _showStockDetails(sec);
+                  },
                 ),
-                onTap: () {
-                  final sec = mse.securityFor(q.symbol);
-                  if (sec != null) _showStockDetails(sec);
-                },
-              ),
-          ],
+              ],
+            ],
+          ),
         ),
-      ),
+      ],
     );
   }
 
-  Widget _buildTradableAssetCard({
-    required String symbol,
-    required String name,
-    required double price,
-    required bool isStock,
-    double? changePercent,
-    VoidCallback? onTap,
-  }) {
-    // Бодит өөрчлөлт мэдэгдэхгүй бол (жишээ нь крипто) хувийг харуулахгүй.
-    final priceChange = changePercent;
-    final canTrade = price > 0;
-
-    return Card(
-      margin: EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Padding(
-        padding: EdgeInsets.all(12),
-        child: Column(
-          children: [
-            Row(
-              children: [
-                CircleAvatar(
-                  backgroundColor:
-                  isStock ? Colors.blue.shade100 : Colors.amber.shade100,
-                  child: Text(symbol[0]),
-                ),
-                SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        name,
-                        style: TextStyle(fontWeight: FontWeight.bold),
-                        overflow: TextOverflow.ellipsis,
-                        maxLines: 1,
-                      ),
-                      Text(
-                        symbol,
-                        style: TextStyle(color: Colors.grey),
-                      ),
-                    ],
-                  ),
-                ),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(
-                      canTrade ? '${_money.format(price)}\₮' : '—',
-                      style: TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                    if (priceChange != null)
-                      Text(
-                        '${priceChange > 0 ? '+' : ''}${priceChange.toStringAsFixed(2)}%',
-                        style: TextStyle(
-                          color: priceChange > 0
-                              ? Colors.green
-                              : priceChange < 0
-                                  ? Colors.red
-                                  : Colors.grey,
-                        ),
-                      ),
-                  ],
-                ),
-              ],
-            ),
-            SizedBox(height: 12),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [
-                Expanded(
-                  child: ElevatedButton.icon(
-                    icon: Icon(Icons.add_circle_outline, color: Colors.white),
-                    label: Text('Авах', style: TextStyle(color: Colors.white)),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.green,
-                      foregroundColor: Colors.white,
-                    ),
-                    onPressed: !canTrade ? null : () {
-                      _showTradeDialog(
-                        context: context,
-                        symbol: symbol,
-                        name: name,
-                        currentPrice: price,
-                        isBuy: true,
-                      );
-                    },
-                  ),
-                ),
-                SizedBox(width: 8),
-                Expanded(
-                  child: ElevatedButton.icon(
-                    icon:
-                    Icon(Icons.remove_circle_outline, color: Colors.white),
-                    label: Text('Зарах', style: TextStyle(color: Colors.white)),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.red,
-                      foregroundColor: Colors.white,
-                    ),
-                    onPressed: !canTrade ? null : () {
-                      _showTradeDialog(
-                        context: context,
-                        symbol: symbol,
-                        name: name,
-                        currentPrice: price,
-                        isBuy: false,
-                      );
-                    },
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-      ),
-    );
-  }
-
-  // In market_screen.dart - update the _showTradeDialog method
+  /// Авах/зарах цонх.
   void _showTradeDialog({
     required BuildContext context,
     required String symbol,
@@ -839,17 +888,17 @@ class _MarketScreenState extends State<MarketScreen>
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Одоогийн ханш: ${currentPrice.toStringAsFixed(2)}\₮'),
+                Text('Одоогийн ханш: ${Fmt.mnt(currentPrice)}'),
                 SizedBox(height: 8),
                 Text(isBuy
-                    ? 'Дансны үлдэгдэл: ${portfolioProvider.cashBalance.toStringAsFixed(2)}\₮'
-                    : 'Одоогийн Holdings: ${_getQuantityOwned(portfolioProvider, symbol).toStringAsFixed(2)} shares'),
+                    ? 'Дансны үлдэгдэл: ${Fmt.mnt(portfolioProvider.cashBalance)}'
+                    : 'Эзэмшиж буй: ${Fmt.count(_getQuantityOwned(portfolioProvider, symbol))} ширхэг'),
                 SizedBox(height: 16),
                 TextField(
                   controller: quantityController,
                   decoration: InputDecoration(
-                    labelText: 'ширхэгийг ${isBuy ? 'авах' : 'зарах'}',
-                    border: OutlineInputBorder(),
+                    labelText: '${isBuy ? 'Авах' : 'Зарах'} ширхэг',
+                    prefixIcon: Icon(Icons.numbers_rounded),
                   ),
                   keyboardType: TextInputType.numberWithOptions(decimal: true),
                   onChanged: (value) {
@@ -869,18 +918,18 @@ class _MarketScreenState extends State<MarketScreen>
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Нийт үнэ: ${totalValue.toStringAsFixed(2)}\₮',
+                          'Нийт үнэ: ${Fmt.mnt(totalValue)}',
                           style: TextStyle(fontWeight: FontWeight.bold),
                         ),
                         if (isBuy && quantity > 0) Text(
-                          'Үлдэгдэл: ${(portfolioProvider.cashBalance - totalValue).toStringAsFixed(2)}\₮',
+                          'Үлдэгдэл: ${Fmt.mnt(portfolioProvider.cashBalance - totalValue)}',
                           style: TextStyle(
-                            color: canAfford ? Colors.green : Colors.red,
+                            color: canAfford ? AppColors.gain : AppColors.loss,
                           ),
                         ),
                         if (!canAfford && quantity > 0) Text(
                           isBuy ? 'Үлдэгдэл хүрэлцэхгүй байна' : 'Хангалттай хувьцаа байхгүй байна',
-                          style: TextStyle(color: Colors.red),
+                          style: TextStyle(color: AppColors.loss),
                         ),
                       ],
                     );
@@ -903,10 +952,9 @@ class _MarketScreenState extends State<MarketScreen>
                       ? portfolioProvider.cashBalance >= totalValue
                       : _getQuantityOwned(portfolioProvider, symbol) >= quantity;
 
-                  return ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: isBuy ? Colors.green : Colors.red,
-                      foregroundColor: Colors.white,
+                  return FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: isBuy ? AppColors.gain : AppColors.loss,
                     ),
                     child: Text(action),
                     onPressed: quantity > 0 && canAfford ? () async {
@@ -952,7 +1000,7 @@ class _MarketScreenState extends State<MarketScreen>
                           messenger.showSnackBar(
                             SnackBar(
                               content: Text('Амжилттай ${isBuy ? 'худалдан авлаа' : 'зарлаа'}'),
-                              backgroundColor: Colors.green,
+                              backgroundColor: AppColors.gain,
                             ),
                           );
                         } else {
@@ -961,7 +1009,7 @@ class _MarketScreenState extends State<MarketScreen>
                               content: Text(isBuy
                                   ? 'Худалдан авалт амжилтгүй боллоо'
                                   : 'Заралт амжилтгүй боллоо'),
-                              backgroundColor: Colors.red,
+                              backgroundColor: AppColors.loss,
                             ),
                           );
                         }
@@ -970,7 +1018,7 @@ class _MarketScreenState extends State<MarketScreen>
                         messenger.showSnackBar(
                           SnackBar(
                             content: Text('Алдаа гарлаа: $e'),
-                            backgroundColor: Colors.red,
+                            backgroundColor: AppColors.loss,
                           ),
                         );
                       }

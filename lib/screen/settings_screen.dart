@@ -15,6 +15,7 @@ import '../providers/user_preferences_provider.dart';
 import '../services/api_key_service.dart';
 import '../services/gemini_service.dart';
 import 'auth_gate.dart';
+import '../theme/app_theme.dart';
 
 class SettingsScreen extends StatefulWidget {
   @override
@@ -158,7 +159,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               child: Text('Цуцлах')),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.red, foregroundColor: Colors.white),
+                backgroundColor: AppColors.loss, foregroundColor: Colors.white),
             onPressed: () => Navigator.pop(ctx, true),
             child: Text(action),
           ),
@@ -293,14 +294,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget build(BuildContext context) {
     if (_isLoading) {
       return Scaffold(
-        appBar: AppBar(title: Text('Settings')),
+        appBar: AppBar(title: Text('Тохиргоо')),
         body: Center(child: CircularProgressIndicator()),
       );
     }
 
     return Scaffold(
       appBar: AppBar(
-        title: Text('Settings'),
+        title: Text('Тохиргоо'),
       ),
       body: Consumer2<AppState, UserPreferencesProvider>(
         builder: (context, appState, userPreferences, _) {
@@ -314,7 +315,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   // User Profile Section
                   Text(
                     'Хэрэглэгчийн мэдээлэл',
-                    style: Theme.of(context).textTheme.headlineSmall,
+                    style: Theme.of(context).textTheme.titleLarge,
                   ),
                   SizedBox(height: 16.0),
 
@@ -347,7 +348,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                     ),
                                     SizedBox(height: 4.0),
                                     Text(
-                                      'Профайлын details шинэчлэх',
+                                      'Профайлын мэдээллээ шинэчлэх',
                                       style: TextStyle(
                                         fontSize: 14,
                                         color: Colors.grey.shade700,
@@ -384,11 +385,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             keyboardType: TextInputType.emailAddress,
                             validator: (value) {
                               if (value == null || value.isEmpty) {
-                                return 'Please enter your email';
+                                return 'Имэйлээ оруулна уу';
                               }
                               if (!RegExp(r'^[^@]+@[^@]+\.[^@]+')
                                   .hasMatch(value)) {
-                                return 'Please enter a valid email';
+                                return 'Зөв имэйл хаяг оруулна уу';
                               }
                               return null;
                             },
@@ -411,8 +412,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
                   // Appearance Settings
                   Text(
-                    'Appearance',
-                    style: Theme.of(context).textTheme.headlineSmall,
+                    'Харагдах байдал',
+                    style: Theme.of(context).textTheme.titleLarge,
                   ),
                   SizedBox(height: 16.0),
 
@@ -424,10 +425,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           SwitchListTile(
-                            title: Text('Dark Mode'),
+                            title: Text('Бараан горим'),
                             subtitle: Text(userPreferences.isDarkMode
-                                ? 'Using dark theme'
-                                : 'Using light theme'),
+                                ? 'Бараан загвар идэвхтэй'
+                                : 'Цайвар загвар идэвхтэй'),
                             value: userPreferences.isDarkMode,
                             onChanged: (value) {
                               userPreferences.toggleDarkMode();
@@ -451,8 +452,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   // Security Settings (биометр — local_auth вэбд ажилладаггүй)
                   if (!kIsWeb) ...[
                     Text(
-                      'Security',
-                      style: Theme.of(context).textTheme.headlineSmall,
+                      'Аюулгүй байдал',
+                      style: Theme.of(context).textTheme.titleLarge,
                     ),
                     SizedBox(height: 16.0),
 
@@ -489,7 +490,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               secondary: Icon(
                                 Icons.fingerprint,
                                 color: appState.isBiometricEnabled
-                                    ? Colors.green
+                                    ? AppColors.gain
                                     : Colors.grey,
                               ),
                             ),
@@ -504,7 +505,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   // Preferences
                   Text(
                     'Сонголтууд',
-                    style: Theme.of(context).textTheme.headlineSmall,
+                    style: Theme.of(context).textTheme.titleLarge,
                   ),
                   SizedBox(height: 16.0),
 
@@ -666,7 +667,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   // AI чат
                   Text(
                     'AI чат',
-                    style: Theme.of(context).textTheme.headlineSmall,
+                    style: Theme.of(context).textTheme.titleLarge,
                   ),
                   SizedBox(height: 16.0),
                   Card(
@@ -686,7 +687,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   // Данс
                   Text(
                     'Данс',
-                    style: Theme.of(context).textTheme.headlineSmall,
+                    style: Theme.of(context).textTheme.titleLarge,
                   ),
                   SizedBox(height: 16.0),
                   Card(
@@ -702,9 +703,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         Divider(height: 1),
                         ListTile(
                           leading:
-                              Icon(Icons.delete_forever, color: Colors.red),
+                              Icon(Icons.delete_forever, color: AppColors.loss),
                           title: Text('Бүртгэл устгах',
-                              style: TextStyle(color: Colors.red)),
+                              style: TextStyle(color: AppColors.loss)),
                           subtitle: Text('Бүх өгөгдөл бүрмөсөн устана'),
                           onTap: _deleteAccount,
                         ),
@@ -716,8 +717,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
                   // Network Status
                   Text(
-                    'Network Status',
-                    style: Theme.of(context).textTheme.headlineSmall,
+                    'Сүлжээний төлөв',
+                    style: Theme.of(context).textTheme.titleLarge,
                   ),
                   SizedBox(height: 16.0),
 
@@ -734,7 +735,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             children: [
                               Icon(
                                 isConnected ? Icons.wifi : Icons.wifi_off,
-                                color: isConnected ? Colors.green : Colors.red,
+                                color: isConnected ? AppColors.gain : AppColors.loss,
                                 size: 36,
                               ),
                               SizedBox(width: 16.0),
@@ -743,12 +744,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      isConnected ? 'Connected' : 'Offline',
+                                      isConnected ? 'Холбогдсон' : 'Офлайн',
                                       style: TextStyle(
                                         fontWeight: FontWeight.bold,
                                         color: isConnected
-                                            ? Colors.green
-                                            : Colors.red,
+                                            ? AppColors.gain
+                                            : AppColors.loss,
                                         fontSize: 18,
                                       ),
                                     ),
@@ -759,8 +760,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                           : 'Интернэт холболтгүй байна. Апп нь хамгийн сүүлд хадгалсан өгөгдлийг харуулна.',
                                       style: TextStyle(
                                         color: isConnected
-                                            ? Colors.green.shade700
-                                            : Colors.red.shade700,
+                                            ? AppColors.gain
+                                            : AppColors.loss,
                                       ),
                                     ),
                                   ],
@@ -777,8 +778,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
                   // About
                   Text(
-                    'About',
-                    style: Theme.of(context).textTheme.headlineSmall,
+                    'Апп-ын тухай',
+                    style: Theme.of(context).textTheme.titleLarge,
                   ),
                   SizedBox(height: 16.0),
                   Card(
@@ -842,7 +843,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         );
                       },
                       icon: Icon(Icons.info_outline),
-                      label: Text('About this app'),
+                      label: Text('Апп-ын тухай'),
                     ),
                   ),
                   SizedBox(height: 16.0),
@@ -857,7 +858,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           icon: Icon(Icons.logout),
                           label: Text('Гарах'),
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.red,
+                            backgroundColor: AppColors.loss,
                             foregroundColor: Colors.white,
                           ),
                         ),

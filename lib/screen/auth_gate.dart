@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:provider/provider.dart';
 
+import '../main.dart' show kUiPreview;
 import '../providers/app_state.dart';
 import 'home_screen.dart';
 import 'login_screen.dart';
@@ -15,6 +16,7 @@ class AuthGate extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (kUiPreview) return HomeScreen();
     return StreamBuilder<User?>(
       stream: FirebaseAuth.instance.authStateChanges(),
       initialData: FirebaseAuth.instance.currentUser,
