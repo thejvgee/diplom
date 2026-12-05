@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'portfolio_screen.dart';
 import 'market_screen.dart';
 import 'ai_advisor_screen.dart';
@@ -13,7 +12,6 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   int _selectedIndex = 0;
-  final _storage = FlutterSecureStorage();
   late final List<Widget> _screens;
   bool _isInitialized = false;
 
@@ -73,9 +71,6 @@ class _HomeScreenState extends State<HomeScreen> {
       );
     }
 
-    // Get the theme's color scheme
-    final colorScheme = Theme.of(context).colorScheme;
-
     return Scaffold(
       body: AnimatedSwitcher(
         duration: const Duration(milliseconds: 300),
@@ -83,31 +78,34 @@ class _HomeScreenState extends State<HomeScreen> {
         switchOutCurve: Curves.easeInOut,
         child: _screens[_selectedIndex],
       ),
-      bottomNavigationBar: NavigationBar(
+      bottomNavigationBar: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(
+              top: BorderSide(color: Theme.of(context).colorScheme.outlineVariant)),
+        ),
+        child: NavigationBar(
         selectedIndex: _selectedIndex,
         onDestinationSelected: _onItemTapped,
-        animationDuration: const Duration(milliseconds: 800),
-        labelBehavior: NavigationDestinationLabelBehavior.onlyShowSelected,
         destinations: const [
           NavigationDestination(
-            icon: Icon(Icons.pie_chart_outline),
-            selectedIcon: Icon(Icons.pie_chart),
+            icon: Icon(Icons.pie_chart_outline_rounded),
+            selectedIcon: Icon(Icons.pie_chart_rounded),
             label: 'Багц',
           ),
           NavigationDestination(
-            icon: Icon(Icons.trending_up_outlined),
-            selectedIcon: Icon(Icons.trending_up),
-            label: 'Зах Зээл',
+            icon: Icon(Icons.candlestick_chart_outlined),
+            selectedIcon: Icon(Icons.candlestick_chart),
+            label: 'Зах зээл',
           ),
           NavigationDestination(
-            icon: Icon(Icons.assistant_outlined),
-            selectedIcon: Icon(Icons.assistant),
-            label: 'AI Зөвлөх',
+            icon: Icon(Icons.psychology_outlined),
+            selectedIcon: Icon(Icons.psychology),
+            label: 'AI зөвлөх',
           ),
           NavigationDestination(
             icon: Icon(Icons.auto_awesome_outlined),
             selectedIcon: Icon(Icons.auto_awesome),
-            label: 'Санал болгох багц',
+            label: 'Санал',
           ),
           NavigationDestination(
             icon: Icon(Icons.settings_outlined),
@@ -115,6 +113,7 @@ class _HomeScreenState extends State<HomeScreen> {
             label: 'Тохиргоо',
           ),
         ],
+      ),
       ),
     );
   }

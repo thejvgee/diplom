@@ -2,10 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_core/firebase_core.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:intl/intl.dart';
 import '../services/gemini_service.dart';
+import '../theme/app_theme.dart';
 
 class AIChatbotScreen extends StatefulWidget {
   const AIChatbotScreen({Key? key}) : super(key: key);
@@ -19,7 +19,6 @@ class _AIChatbotScreenState extends State<AIChatbotScreen> {
   final TextEditingController _controller = TextEditingController();
   late GeminiService _geminiService;
   bool _isLoading = false;
-  bool _isError = false;
   bool _isUsingDemoMode = false;
   int _retryCount = 0;
   static const int _maxRetries = 3;
@@ -50,11 +49,10 @@ class _AIChatbotScreenState extends State<AIChatbotScreen> {
   Future<void> _initializeChat() async {
     setState(() {
       _isLoading = true;
-      _isError = false;
     });
     try {
       final response = await _geminiService.startChat();
-      final bool possibleApiKeyIssue = response.contains("problem with the API") || response.contains("backup service");
+      final bool possibleApiKeyIssue = GeminiService.isOfflineReply(response);
       setState(() {
         _messages.add({
           'sender': 'Хиймэл оюун зөвлөх',
@@ -68,7 +66,6 @@ class _AIChatbotScreenState extends State<AIChatbotScreen> {
       });
     } catch (e) {
       setState(() {
-        _isError = true;
         _isLoading = false;
         _isUsingDemoMode = true;
         _messages.add({
@@ -96,32 +93,21 @@ class _AIChatbotScreenState extends State<AIChatbotScreen> {
         'timestamp': DateTime.now().toString(),
       });
       _isLoading = true;
-      _isError = false;
       _showSuggestions = false;
     });
 
     try {
       final response = await _geminiService.sendMessage(message);
-      final bool isErrorResponse = response.contains('No internet connection') ||
-          response.contains('Unable to connect') ||
-          response.contains('Invalid API key') ||
-          response.contains('I apologize') ||
-          response.contains('trouble accessing') ||
-          response.contains('error processing');
-      final bool isUsingDemo = response.contains('Please note this is general advice') ||
-          response.contains('This is simplified advice') ||
-          response.contains('This general advice may need adjustment') ||
-          response.contains('This is general guidance');
+      // Gemini холбогдоогүй үед апп-ын AI загварын тоймыг харуулдаг
+      final bool isUsingDemo = GeminiService.isOfflineReply(response);
 
       setState(() {
         _messages.add({
           'sender': 'Хиймэл оюун зөвлөх',
           'text': response,
           'timestamp': DateTime.now().toString(),
-          'isError': isErrorResponse ? true : null,
           'isDemo': isUsingDemo,
         });
-        _isError = isErrorResponse;
         _isUsingDemoMode = _isUsingDemoMode || isUsingDemo;
         _isLoading = false;
       });
@@ -145,7 +131,6 @@ class _AIChatbotScreenState extends State<AIChatbotScreen> {
           });
           _showSuggestions = true;
         }
-        _isError = true;
         _isLoading = false;
       });
     }
@@ -266,7 +251,7 @@ class _AIChatbotScreenState extends State<AIChatbotScreen> {
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            child: Text('Устгах', style: TextStyle(color: Colors.red)),
+            child: Text('Устгах', style: TextStyle(color: AppColors.loss)),
           ),
         ],
       ),
@@ -286,14 +271,18 @@ class _AIChatbotScreenState extends State<AIChatbotScreen> {
           .collection('chat_history')
           .doc(messageId)
           .delete();
+
+      // Remove from local list
       setState(() {
         _chatHistoryList.removeWhere((item) => item['id'] == messageId);
       });
 
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Чат устгагдлаа')),
       );
     } catch (e) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Чат устгах үед алдаа гарлаа: $e')),
       );
@@ -313,7 +302,7 @@ class _AIChatbotScreenState extends State<AIChatbotScreen> {
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            child: Text('Устгах', style: TextStyle(color: Colors.red)),
+            child: Text('Устгах', style: TextStyle(color: AppColors.loss)),
           ),
         ],
       ),
@@ -333,6 +322,8 @@ class _AIChatbotScreenState extends State<AIChatbotScreen> {
           .collection('chat_history')
           .doc(messageId)
           .update({'preview': newPreview});
+
+      // Reflect the change locally
       setState(() {
         final index = _chatHistoryList
             .indexWhere((item) => item['id'] == messageId);
@@ -341,10 +332,12 @@ class _AIChatbotScreenState extends State<AIChatbotScreen> {
         }
       });
 
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Чатыг амжилттай шинэчиллээ')),
       );
     } catch (e) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Чатыг шинэчлэхэд алдаа гарлаа: $e')),
       );
@@ -474,13 +467,13 @@ class _AIChatbotScreenState extends State<AIChatbotScreen> {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.trending_up, size: 12, color: Colors.green.shade700),
+                    Icon(Icons.trending_up, size: 12, color: AppColors.gain),
                     SizedBox(width: 4),
                     Text(
                       'Хөрөнгө оруулалтын зөвлөмжүүд',
                       style: TextStyle(
                         fontSize: 10,
-                        color: Colors.green.shade700,
+                        color: AppColors.gain,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -493,7 +486,7 @@ class _AIChatbotScreenState extends State<AIChatbotScreen> {
               formattedText,
               style: TextStyle(
                 color:
-                isError ? Colors.red.shade700 : (isUser ? Colors.black87 : Colors.black),
+                isError ? AppColors.loss : (isUser ? Colors.black87 : Colors.black),
                 height: 1.4,
                 fontSize: 15,
               ),
@@ -594,12 +587,14 @@ class _AIChatbotScreenState extends State<AIChatbotScreen> {
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
+                        // Rename icon
                         IconButton(
                           icon: Icon(Icons.edit, size: 20),
                           onPressed: () => _confirmRenameChat(
                               item['id'], item['preview']),
                           tooltip: 'Нэр солих',
                         ),
+                        // Delete icon
                         IconButton(
                           icon: Icon(Icons.delete, size: 20),
                           onPressed: () =>
@@ -621,7 +616,7 @@ class _AIChatbotScreenState extends State<AIChatbotScreen> {
                 child: Text('Бүгдийг устгах'),
                 style: ElevatedButton.styleFrom(
                   foregroundColor: Colors.white,
-                  backgroundColor: Colors.red,
+                  backgroundColor: AppColors.loss,
                   minimumSize: Size(double.infinity, 48),
                 ),
               ),
@@ -649,11 +644,11 @@ class _AIChatbotScreenState extends State<AIChatbotScreen> {
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w500,
-                  color: Colors.blue.shade800,
+                  color: AppColors.brand,
                 ),
               ),
               onPressed: () => _sendMessage(suggestion),
-              backgroundColor: Colors.blue.shade50,
+              backgroundColor: AppColors.brandSoft,
               elevation: 1,
               shadowColor: Colors.blue.shade100,
               padding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -669,7 +664,9 @@ class _AIChatbotScreenState extends State<AIChatbotScreen> {
   }
 
   String _formatAIResponse(String text) {
-    final bool isInvestmentRecommendation = text.contains('Based on your investment amount') ||text.contains('here are the best options');
+    final bool isInvestmentRecommendation = text.contains(
+        'Based on your investment amount') ||
+        text.contains('here are the best options');
     if (isInvestmentRecommendation) {
       return _formatInvestmentRecommendation(text);
     }
@@ -682,8 +679,6 @@ class _AIChatbotScreenState extends State<AIChatbotScreen> {
   }
 
   String _formatInvestmentRecommendation(String text) {
-    final parts = text.split('\n\n');
-    String header = parts.isNotEmpty ? parts[0] : '';
     final formattedText = text.replaceAllMapped(
         RegExp(
             r'^(\d+\.\s+)([A-Z]+(?:\.[A-Z])?):\s+([^-]+)\s*-\s*(.+)$',
@@ -760,7 +755,7 @@ class _AIChatbotScreenState extends State<AIChatbotScreen> {
                             text: symbol,
                             style: TextStyle(
                               fontWeight: FontWeight.bold,
-                              color: Colors.green.shade800,
+                              color: AppColors.gain,
                             ),
                           ),
                           TextSpan(text: ': '),
@@ -807,7 +802,7 @@ class _AIChatbotScreenState extends State<AIChatbotScreen> {
           children: [
             CircleAvatar(
               backgroundColor: Colors.blue.shade100,
-              child: Icon(Icons.support_agent, color: Colors.blue.shade700),
+              child: Icon(Icons.support_agent, color: AppColors.brand),
               radius: 18,
             ),
             SizedBox(width: 12),
@@ -920,7 +915,7 @@ class _AIChatbotScreenState extends State<AIChatbotScreen> {
                     children: [
                       Divider(),
                       Text(
-                        'Try asking about:',
+                        'Жишээ асуултууд:',
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.bold,

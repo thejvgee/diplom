@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'login_screen.dart';
+import '../theme/app_theme.dart';
 
 class ForgotPasswordScreen extends StatefulWidget {
   @override
@@ -28,7 +29,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         );
 
         setState(() {
-          _successMessage = 'Password reset email sent. Please check your inbox.';
+          _successMessage = 'Нууц үг сэргээх холбоос илгээлээ. Имэйлээ шалгана уу.';
         });
       } on FirebaseAuthException catch (e) {
         setState(() {
@@ -36,7 +37,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         });
       } catch (e) {
         setState(() {
-          _errorMessage = 'An unexpected error occurred. Please try again.';
+          _errorMessage = 'Алдаа гарлаа. Дахин оролдоно уу.';
         });
       } finally {
         setState(() => _isLoading = false);
@@ -47,13 +48,13 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   String _getErrorMessage(String code) {
     switch (code) {
       case 'user-not-found':
-        return 'No user found with this email.';
+        return 'Энэ имэйлтэй хэрэглэгч олдсонгүй.';
       case 'invalid-email':
-        return 'The email address is not valid.';
+        return 'Имэйл хаяг буруу байна.';
       case 'user-disabled':
-        return 'This user has been disabled.';
+        return 'Энэ хэрэглэгч идэвхгүй болсон.';
       default:
-        return 'Failed to send reset email. Please try again.';
+        return 'Имэйл илгээж чадсангүй. Дахин оролдоно уу.';
     }
   }
 
@@ -68,11 +69,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     return Scaffold(
       body: Container(
         decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: [Colors.blue.shade900, Colors.blue.shade400],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
+          gradient: AppColors.hero,
         ),
         child: Center(
           child: SingleChildScrollView(
@@ -94,7 +91,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                   ),
                   SizedBox(height: 32),
                   Text(
-                    'Enter your email to receive a password reset link',
+                    'Нууц үг сэргээх холбоос авах имэйлээ оруулна уу',
                     style: TextStyle(
                       fontSize: 16,
                       color: Colors.white70,
@@ -127,7 +124,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                         MaterialPageRoute(builder: (context) => LoginScreen()),
                       );
                     },
-                    child: Text('Back to Login', style: TextStyle(color: Colors.white70)),
+                    child: Text('Нэвтрэх рүү буцах', style: TextStyle(color: Colors.white70)),
                   ),
                 ],
               ),
@@ -152,8 +149,8 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       keyboardType: TextInputType.emailAddress,
       textInputAction: TextInputAction.done,
       validator: (value) {
-        if (value == null || value.isEmpty) return 'Please enter your email';
-        if (!RegExp(r'^[^@]+@[^@]+\.[^@]+').hasMatch(value)) return 'Enter a valid email';
+        if (value == null || value.isEmpty) return 'Имэйлээ оруулна уу';
+        if (!RegExp(r'^[^@]+@[^@]+\.[^@]+').hasMatch(value)) return 'Зөв имэйл оруулна уу';
         return null;
       },
     );
@@ -165,11 +162,12 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         : ElevatedButton(
       onPressed: _sendResetEmail,
       style: ElevatedButton.styleFrom(
-        backgroundColor: Colors.green,
+        backgroundColor: Colors.white,
+          foregroundColor: AppColors.brand,
         padding: EdgeInsets.symmetric(horizontal: 50, vertical: 15),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
-      child: Text('Send Reset Link', style: TextStyle(fontSize: 18)),
+      child: Text('Холбоос илгээх', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
     );
   }
 }

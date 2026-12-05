@@ -1,7 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
-import '../services/gemini_service.dart';
+import '../ai_engine/advisor_engine.dart';
+import '../ai_engine/risk_profile.dart';
+import '../providers/advisor_provider.dart';
+import '../providers/mse_market_provider.dart';
+import '../providers/portfolio_provider.dart';
+import '../providers/user_preferences_provider.dart';
 import 'ai_chatbot_screen.dart';
+import '../theme/app_theme.dart';
 
 class AIAdvisorScreen extends StatefulWidget {
   final String? geminiApiKey;
@@ -22,17 +29,16 @@ class _AIAdvisorScreenState extends State<AIAdvisorScreen> {
   List<Map<String, dynamic>> _stockRecommendations = [];
   List<Map<String, dynamic>> _financialTips = [];
   List<Map<String, dynamic>> _marketAlerts = [];
-  int _portfolioHealthScore = 75;
-
-  late GeminiService _geminiService;
+  int _portfolioHealthScore = 0;
 
   @override
   void initState() {
     super.initState();
-    _geminiService = GeminiService();
-    _loadData();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadData());
   }
 
+  /// Өөрийн AI engine-ээр (Gemini-гүй) хувьцааны санал, сануулга,
+  /// багцын эрүүл мэндийн оноог хэрэглэгчийн бодит багцаар тооцно.
   Future<void> _loadData() async {
     setState(() {
       _isLoading = true;
@@ -41,62 +47,103 @@ class _AIAdvisorScreenState extends State<AIAdvisorScreen> {
     });
 
     try {
-      final recommendationsFuture = _geminiService.getStockRecommendations(count:5);
-      final tipsFuture = _geminiService.getFinancialTips(count:5);
-      final alertsFuture = _geminiService.getMarketAlerts(count:3);
-      final scoreFuture =
-      _geminiService.getPortfolioHealthScore(['APU', 'AARD', 'LEND']);
+      final advisor = context.read<AdvisorProvider>();
+      final portfolio = context.read<PortfolioProvider>();
+      final prefs = context.read<UserPreferencesProvider>();
+      final mse = context.read<MseMarketProvider>();
+      await advisor.load();
+      final signals = advisor.signals;
+      if (signals == null) {
+        throw Exception(advisor.error ?? 'AI загварын өгөгдөл алга');
+      }
+      final engine = AdvisorEngine(signals);
+      final profile = RiskProfile.fromKey(prefs.riskTolerance);
+      final report = engine.analyze(
+        holdings: [
+          for (final h in portfolio.holdings)
+            HoldingInput(
+              symbol: h.symbol,
+              quantity: h.quantity,
+              averageCost: h.averageCost,
+              currentPrice: h.currentPrice,
+            ),
+        ],
+        cash: portfolio.cashBalance,
+        profile: profile,
+        livePrices: mse.lastPrices,
+      );
 
-      final recommendations = await recommendationsFuture;
-      final tips = await tipsFuture;
-      final alerts = await alertsFuture;
-      final score = await scoreFuture;
-      final safeRecommendations =
-          recommendations ?? _getDefaultStockRecommendations();
-      final safeTips = tips ?? _getDefaultFinancialTips();
-      final safeAlerts = alerts ?? _getDefaultMarketAlerts();
+      // Санал болгох хувьцаа: хөрвөх чадвартай, дунджаас илүү дохиотой
+      final picks = signals.signals
+          .where((s) => s.liquidity >= 0.6 && engine.edgeOf(s) > 0.02)
+          .toList()
+        ..sort((a, b) => engine.edgeOf(b).compareTo(engine.edgeOf(a)));
+      final recommendations = [
+        for (final s in picks.take(5))
+          {
+            'symbol': s.symbol,
+            'name': s.name,
+            'recommendation': engine.edgeOf(s) >= 0.06 ? 'Strong Buy' : 'Buy',
+            'confidence': (s.probUp * 100).round(),
+            'reason': engine.explainSignal(s),
+          },
+      ];
+
+      // Сануулга: багцын сул тал + зах зээлийн ерөнхий байдал
+      final alerts = <Map<String, dynamic>>[
+        for (final w in report.health.weaknesses)
+          {
+            'title': 'Таны багц',
+            'description': w,
+            'severity': report.health.score < 45 ? 'high' : 'moderate',
+            'impactedSectors': <String>[],
+          },
+      ];
+      final liquid = signals.signals.where((s) => s.liquidity >= 0.6).toList();
+      if (liquid.isNotEmpty) {
+        final falling = liquid.where((s) => s.ret20 < 0).length / liquid.length;
+        if (falling >= 0.6) {
+          alerts.add({
+            'title': 'Зах зээлийн уналт',
+            'description': 'Идэвхтэй арилжаалагддаг хувьцааны '
+                '${(falling * 100).round()}% нь сүүлийн сард буурсан байна.',
+            'severity': 'moderate',
+            'impactedSectors': <String>[],
+          });
+        }
+        final deep = liquid.where((s) => s.drawdown60 <= -0.2).toList();
+        if (deep.isNotEmpty) {
+          alerts.add({
+            'title': 'Огцом уналттай хувьцаа',
+            'description': '60 өдрийн оргилоосоо 20%-иас их унасан хувьцаа.',
+            'severity': 'low',
+            'impactedSectors': [for (final s in deep.take(6)) s.symbol],
+          });
+        }
+      }
 
       if (mounted) {
         setState(() {
-          _stockRecommendations = safeRecommendations;
-          _financialTips = safeTips;
-          _marketAlerts = safeAlerts;
-          _portfolioHealthScore = score;
+          _stockRecommendations = recommendations;
+          _financialTips = _getDefaultFinancialTips();
+          _marketAlerts = alerts;
+          _portfolioHealthScore = report.health.score;
           _isLoading = false;
         });
       }
     } catch (e) {
-      print('Error loading AI advisor data: $e');
+      debugPrint('Error loading AI advisor data: $e');
       if (mounted) {
         setState(() {
           _isLoading = false;
           _hasError = true;
-          _errorMessage = 'Could not load data: ${e.toString()}';
-          _stockRecommendations = _getDefaultStockRecommendations();
+          _errorMessage = 'Мэдээлэл ачаалж чадсангүй: $e';
+          _stockRecommendations = [];
           _financialTips = _getDefaultFinancialTips();
-          _marketAlerts = _getDefaultMarketAlerts();
+          _marketAlerts = [];
         });
       }
     }
-  }
-
-  List<Map<String, dynamic>> _getDefaultStockRecommendations() {
-    return [
-      {
-        "symbol": "AARD",
-        "name": "Ард Даатгал ХК.",
-        "recommendation": "Buy",
-        "confidence": 85,
-        "reason": "Тогтвортой олон жил болсон компани"
-      },
-      {
-        "symbol": "APU",
-        "name": "АПУ ХК.",
-        "recommendation": "Buy",
-        "confidence": 80,
-        "reason": "Маш тогтвортой нийлүүлэх бүтээгдэхүүн эрэллтэй"
-      },
-    ];
   }
 
   List<Map<String, dynamic>> _getDefaultFinancialTips() {
@@ -116,37 +163,25 @@ class _AIAdvisorScreenState extends State<AIAdvisorScreen> {
     ];
   }
 
-  List<Map<String, dynamic>> _getDefaultMarketAlerts() {
-    return [
-      {
-        "title": "Зах зээлийн тогтворгүй байдал",
-        "description":
-        "Тогтворгүй байдал нэмэгдэж буй зах зээлүүд - багцаа хянаарай",
-        "severity": "moderate",
-        "impactedSectors": ["Technology", "Finance"]
-      },
-    ];
-  }
-
   Color _getSeverityColor(String? severity) {
     if (severity == null) return Colors.grey;
 
     switch (severity.toLowerCase()) {
       case 'high':
-        return Colors.red;
+        return AppColors.loss;
       case 'moderate':
         return Colors.orange;
       case 'low':
-        return Colors.blue;
+        return AppColors.brand;
       default:
         return Colors.grey;
     }
   }
 
   Color _getScoreColor(int score) {
-    if (score >= 80) return Colors.green;
+    if (score >= 80) return AppColors.gain;
     if (score >= 60) return Colors.orange;
-    return Colors.red;
+    return AppColors.loss;
   }
 
   Color _getRecommendationColor(String? recommendation) {
@@ -154,15 +189,15 @@ class _AIAdvisorScreenState extends State<AIAdvisorScreen> {
 
     switch (recommendation.toLowerCase()) {
       case 'strong buy':
-        return Colors.green.shade800;
+        return AppColors.gain;
       case 'buy':
-        return Colors.green;
+        return AppColors.gain;
       case 'hold':
         return Colors.orange;
       case 'sell':
-        return Colors.red;
+        return AppColors.loss;
       case 'strong sell':
-        return Colors.red.shade800;
+        return AppColors.loss;
       default:
         return Colors.grey;
     }
@@ -249,9 +284,9 @@ class _AIAdvisorScreenState extends State<AIAdvisorScreen> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(Icons.error_outline, size: 48, color: Colors.red),
+              Icon(Icons.error_outline, size: 48, color: AppColors.loss),
               SizedBox(height: 16),
-              Text('Something went wrong'),
+              Text('Алдаа гарлаа'),
               SizedBox(height: 8),
               Text(_errorMessage, textAlign: TextAlign.center),
               SizedBox(height: 24),
@@ -273,7 +308,7 @@ class _AIAdvisorScreenState extends State<AIAdvisorScreen> {
           IconButton(
             icon: Icon(Icons.refresh),
             onPressed: _loadData,
-            tooltip: 'Refresh data',
+            tooltip: 'Шинэчлэх',
           ),
           IconButton(
             icon: Icon(Icons.chat),
@@ -292,6 +327,7 @@ class _AIAdvisorScreenState extends State<AIAdvisorScreen> {
         child: ListView(
           padding: EdgeInsets.all(16),
           children: [
+            // Portfolio Health Card
             Card(
               elevation: 4,
               child: Padding(
@@ -300,7 +336,7 @@ class _AIAdvisorScreenState extends State<AIAdvisorScreen> {
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
                     Text(
-                      'Багцийн Health Score',
+                      'Багцын эрүүл байдал',
                       style: Theme.of(context).textTheme.titleLarge,
                     ),
                     SizedBox(height: 16),
@@ -374,7 +410,10 @@ class _AIAdvisorScreenState extends State<AIAdvisorScreen> {
                 ),
               ),
             ),
+
             SizedBox(height: 24),
+
+            // Stock Recommendations
             Text(
               'Санал болгож буй хувьцаа',
               style: Theme.of(context).textTheme.titleLarge,
@@ -393,10 +432,10 @@ class _AIAdvisorScreenState extends State<AIAdvisorScreen> {
                 margin: EdgeInsets.only(bottom: 8),
                 child: ListTile(
                   leading: CircleAvatar(
-                    backgroundColor: Colors.blue.shade50,
+                    backgroundColor: AppColors.brandSoft,
                     child: Text(
                       _safeGetSymbol(recommendation),
-                      style: TextStyle(color: Colors.blue.shade700),
+                      style: TextStyle(color: AppColors.brand),
                     ),
                   ),
                   title: Row(
@@ -429,11 +468,11 @@ class _AIAdvisorScreenState extends State<AIAdvisorScreen> {
                     children: [
                       SizedBox(height: 4),
                       Text(_safeGetString(recommendation, 'reason',
-                          'No reason provided')),
+                          'Тайлбаргүй')),
                       SizedBox(height: 4),
                       Row(
                         children: [
-                          Text('confidence: '),
+                          Text('Илүү өсөх магадлал: '),
                           Expanded(
                             child: LinearProgressIndicator(
                               value: _safeGetInt(recommendation,
@@ -461,8 +500,12 @@ class _AIAdvisorScreenState extends State<AIAdvisorScreen> {
                   ),
                   isThreeLine: true,
                 ),
-              )).toList(),
+              ))
+                  .toList(),
+
             SizedBox(height: 24),
+
+            // Market Alerts
             Text(
               'Зах зээлийн сануулга',
               style: Theme.of(context).textTheme.titleLarge,
@@ -489,7 +532,7 @@ class _AIAdvisorScreenState extends State<AIAdvisorScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       SizedBox(height: 4),
-                      Text(_safeGetString(alert, 'description', 'No description available')),
+                      Text(_safeGetString(alert, 'description', 'Тайлбар алга')),
                       SizedBox(height: 8),
                       Wrap(
                         spacing: 4,
@@ -516,6 +559,8 @@ class _AIAdvisorScreenState extends State<AIAdvisorScreen> {
               )).toList(),
 
             SizedBox(height: 24),
+
+            // Financial Tips
             Text(
               'Санхүүгийн зөвөлгөө',
               style: Theme.of(context).textTheme.titleLarge,
@@ -525,7 +570,7 @@ class _AIAdvisorScreenState extends State<AIAdvisorScreen> {
               Card(
                 child: Padding(
                   padding: EdgeInsets.all(16),
-                  child: Text('No financial tips available'),
+                  child: Text('Зөвлөмж алга'),
                 ),
               )
             else
@@ -542,14 +587,14 @@ class _AIAdvisorScreenState extends State<AIAdvisorScreen> {
                         : _safeGetString(tip, 'category', '') == 'Debt Management'
                         ? Icons.credit_card
                         : Icons.lightbulb_outline,
-                    color: Colors.blue.shade700,
+                    color: AppColors.brand,
                   ),
                   title: Text(_safeGetString(tip, 'title', 'Tip')),
                   subtitle: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       SizedBox(height: 4),
-                      Text(_safeGetString(tip, 'description', 'No description available')),
+                      Text(_safeGetString(tip, 'description', 'Тайлбар алга')),
                       SizedBox(height: 4),
                       Container(
                         padding: EdgeInsets.symmetric(horizontal: 8, vertical: 2),
@@ -560,7 +605,7 @@ class _AIAdvisorScreenState extends State<AIAdvisorScreen> {
                         child: Text(
                           _safeGetString(tip, 'category', 'General'),
                           style: TextStyle(
-                            color: Colors.blue.shade800,
+                            color: AppColors.brand,
                             fontSize: 12,
                           ),
                         ),
@@ -571,6 +616,8 @@ class _AIAdvisorScreenState extends State<AIAdvisorScreen> {
                 ),
               )).toList(),
             SizedBox(height: 24),
+
+            // Chat button
             ElevatedButton.icon(
               onPressed: () => Navigator.push(
                 context,

@@ -1,6 +1,8 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:jvgee_diplom/screen/login_screen.dart';
+import '../theme/app_theme.dart';
 
 class SignupScreen extends StatefulWidget {
   @override
@@ -29,7 +31,7 @@ class _SignupScreenState extends State<SignupScreen> {
   Future<void> _signUp() async {
     if (!_formKey.currentState!.validate()) return;
     if (!_acceptTerms) {
-      setState(() => _errorMessage = 'You must accept the terms and conditions');
+      setState(() => _errorMessage = 'Та үйлчилгээний нөхцөлийг хүлээн зөвшөөрөх хэрэгтэй!');
       return;
     }
 
@@ -43,7 +45,15 @@ class _SignupScreenState extends State<SignupScreen> {
         email: _emailController.text.trim(),
         password: _passwordController.text.trim(),
       );
-
+      await FirebaseFirestore.instance
+          .collection('users')
+          .doc(credential.user?.uid)
+          .set({
+        'email': _emailController.text.trim(),
+        'createdAt': FieldValue.serverTimestamp(),
+        'emailVerified': false,
+        'role': 'user', // default role
+      });
       await credential.user?.sendEmailVerification();
 
       if (mounted) {
@@ -53,7 +63,7 @@ class _SignupScreenState extends State<SignupScreen> {
         );
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Sign up successful! Please verify your email.'),
+            content: Text('Бүртгэл амжилттай үүслээ.И-Мэйл хаягаа баталгаажуулна уу!'),
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -75,7 +85,7 @@ class _SignupScreenState extends State<SignupScreen> {
 
     switch (e.code) {
       case 'email-already-in-use':
-        message = 'This email is already registered. Please log in.';
+        message = 'Энэ И-Мэйл хаяг аль хэдийн бүртгэгдсэн байна.Нэвтрэх?';
         break;
       case 'invalid-email':
         message = 'Please enter a valid email address.';
@@ -102,11 +112,7 @@ class _SignupScreenState extends State<SignupScreen> {
     return Scaffold(
       body: Container(
         decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: [Colors.blue.shade900, Colors.blue.shade400],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
+          gradient: AppColors.hero,
         ),
         child: Center(
           child: SingleChildScrollView(
@@ -331,7 +337,8 @@ class _SignupScreenState extends State<SignupScreen> {
       child: ElevatedButton(
         onPressed: _isLoading ? null : _signUp,
         style: ElevatedButton.styleFrom(
-          backgroundColor: Colors.green[700],
+          backgroundColor: Colors.white,
+          foregroundColor: AppColors.brand,
           padding: EdgeInsets.symmetric(vertical: 16),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
@@ -343,7 +350,7 @@ class _SignupScreenState extends State<SignupScreen> {
           height: 24,
           width: 24,
           child: CircularProgressIndicator(
-            color: Colors.white,
+            color: AppColors.brand,
             strokeWidth: 3,
           ),
         )
@@ -352,7 +359,7 @@ class _SignupScreenState extends State<SignupScreen> {
           style: TextStyle(
             fontSize: 18,
             fontWeight: FontWeight.bold,
-            color: Colors.white,
+            color: AppColors.brand,
           ),
         ),
       ),
